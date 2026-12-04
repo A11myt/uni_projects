@@ -2,7 +2,7 @@
 # Host compile check for all sketches (see CLAUDE.md "Verify").
 # Compiles each <Folder>/<Folder>.ino with g++ against tools/host-check/stubs.
 # Catches syntax/type errors and undeclared identifiers; it does NOT run the
-# real AVR/ESP32 toolchain - CI (.github/workflows/compile.yml) does that.
+# real AVR/ESP32 toolchain - the CI template docs/ci/compile.yml does that.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 stubs="$root/tools/host-check/stubs"

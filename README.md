@@ -6,6 +6,15 @@ The projects were developed as practical exercises to explore sensors, displays,
 
 ## Projects
 
+Each project folder has its own README with hardware, wiring and libraries.
+
+| Project | Board | Display | Input |
+|---|---|---|---|
+| [Spektrum Visualizer](Spektrum_Visualizer/) | ESP32 | 64x32 RGB matrix | Spectrum shield (MSGEQ7) |
+| [Snake](Snake/) | Arduino Uno | 8x8 MAX7219 matrix | Joystick, potentiometer |
+| [XY Plotter](XY_Plotter/) | Arduino Uno | 20x4 I2C LCD | Joystick, SD card |
+| [Pong](Pong/) | ESP32 | 64x32 RGB matrix | 2 potentiometers |
+
 ### 1. Spektrum Visualizer
 - ESP32-based audio spectrum visualizer
 - Reads audio signals from a spectrum analyzer module
@@ -24,9 +33,9 @@ The projects were developed as practical exercises to explore sensors, displays,
 - Includes menu navigation on an LCD display
 - Demonstrates motor control and coordinate-based movement
 
-### 4. Pong Arduino
-- Simple Pong game on Arduino hardware
-- Uses a display and controller inputs for gameplay
+### 4. Pong
+- Two-player Pong on an ESP32 and the same 64x32 RGB LED matrix
+- Each player turns a potentiometer to move a paddle; scores go out over serial
 - Focuses on real-time interaction and game state logic
 
 ## Technologies used
@@ -37,6 +46,24 @@ The projects were developed as practical exercises to explore sensors, displays,
 - LED matrices
 - LCD displays
 - Sensors and analog signal processing
+
+## Building
+
+Open a project folder in the Arduino IDE (the `.ino` file has the same name as
+its folder) or use `arduino-cli`. The board and the libraries to install are
+listed in each project's README.
+
+A GitHub Actions workflow that builds every sketch with the real AVR/ESP32
+toolchains is prepared in `docs/ci/compile.yml` (copy it to
+`.github/workflows/` to enable it). For a quick local check without any
+Arduino toolchain:
+
+```sh
+tools/host-check/check.sh
+```
+
+This compiles every sketch with `g++` against small stub headers. It catches
+syntax and type errors only; it does not emulate the hardware.
 
 ## Goals
 These projects were created to:
