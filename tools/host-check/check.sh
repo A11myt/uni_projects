@@ -5,6 +5,7 @@
 # real AVR/ESP32 toolchain - the CI template docs/ci/compile.yml does that.
 # Afterwards it builds and runs the host unit tests in tools/host-check/tests.
 set -euo pipefail
+shopt -s nullglob
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 stubs="$root/tools/host-check/stubs"
 out="$(mktemp -d)"
