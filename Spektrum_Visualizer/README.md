@@ -3,7 +3,9 @@
 Stereo audio spectrum analyzer: a spectrum shield with two MSGEQ7 chips splits
 the left and right channels into 7 frequency bands each. The ESP32 reads the
 bands about 40 times per second and draws them as bars on a 64x32 RGB matrix
-(left channel cyan, right channel orange).
+(left channel cyan, right channel orange). A white peak marker sits on top
+of each bar, holds for half a second and then falls back slowly
+(`Spektrum_Visualizer/PeakHold.h`, unit-tested on the PC).
 
 ## Hardware
 
@@ -28,6 +30,10 @@ bands about 40 times per second and draws them as bars on a 64x32 RGB matrix
 
 `DISPLAY_INPUT_MAX` is the ADC value that fills a bar to the top. Lower it if
 the bars stay small, raise it if they are always at full height.
+
+`SHOW_PEAKS` switches the peak markers off. `PEAK_HOLD_FRAMES` and
+`PEAK_FALL_FRAMES` in `PeakHold.h` set how long a peak stays and how fast it
+falls (in frames of 25 ms).
 
 ## Libraries
 

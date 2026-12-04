@@ -1,8 +1,10 @@
 
 /* Stereo spectrum visualizer for an ESP32, spectrum shield, and 64x32 matrix.
-   Adjust DISPLAY_INPUT_MAX to tune bar height for the shield's output level. */
+   Adjust DISPLAY_INPUT_MAX to tune bar height for the shield's output level.
+   A white peak marker sits on top of each bar and slowly falls back. */
 #include <Adafruit_GFX.h>
 #include <P3RGB64x32MatrixPanel.h>
+#include "PeakHold.h"
 
 P3RGB64x32MatrixPanel ledmatrix(14, 19, 21, 27, 25, 26, 15, 32, 33, 12, 16, 17, 18);
 
@@ -14,9 +16,13 @@ const uint8_t MATRIX_WIDTH = 64;
 const uint8_t MATRIX_HEIGHT = 32;
 const uint16_t DISPLAY_INPUT_MAX = 3000;
 const uint16_t FRAME_INTERVAL_MS = 25;
+const uint8_t BAR_WIDTH = 3;
+const bool SHOW_PEAKS = true;
 
 uint16_t rightLevels[7];
 uint16_t leftLevels[7];
+PeakHold rightPeaks[7];
+PeakHold leftPeaks[7];
 unsigned long lastFrameAt = 0;
 
 void readFrequencies() {
@@ -42,6 +48,20 @@ uint8_t barHeight(uint16_t level) {
   return static_cast<uint8_t>(constrain(scaled, 0, MATRIX_HEIGHT));
 }
 
+void drawBar(uint8_t x, uint8_t height, PeakHold &peak, uint16_t color) {
+  if (height > 0) {
+    ledmatrix.fillRect(x, MATRIX_HEIGHT - height, BAR_WIDTH, height, color);
+  }
+  if (!SHOW_PEAKS) return;
+  updatePeak(peak, height);
+  // Only draw the marker when it is above the bar, otherwise it would just
+  // repaint the bar's top row.
+  if (peak.height > height) {
+    ledmatrix.drawFastHLine(x, MATRIX_HEIGHT - peak.height, BAR_WIDTH,
+                            ledmatrix.color444(15, 15, 15));
+  }
+}
+
 void drawSpectrum() {
   ledmatrix.fillScreen(ledmatrix.color444(0, 0, 0));
 
@@ -51,14 +71,8 @@ void drawSpectrum() {
     const uint8_t leftX = 4 + band * 8;
     const uint8_t rightX = leftX + 4;
 
-    if (leftHeight > 0) {
-      ledmatrix.fillRect(leftX, MATRIX_HEIGHT - leftHeight, 3, leftHeight,
-                         ledmatrix.color444(0, 12, 15));
-    }
-    if (rightHeight > 0) {
-      ledmatrix.fillRect(rightX, MATRIX_HEIGHT - rightHeight, 3, rightHeight,
-                         ledmatrix.color444(15, 7, 0));
-    }
+    drawBar(leftX, leftHeight, leftPeaks[band], ledmatrix.color444(0, 12, 15));
+    drawBar(rightX, rightHeight, rightPeaks[band], ledmatrix.color444(15, 7, 0));
   }
 }
 
