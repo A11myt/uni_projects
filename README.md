@@ -26,6 +26,7 @@ Each project folder has its own README with hardware, wiring and libraries.
 - Classic Snake game implemented on a LED matrix
 - Controlled via joystick and speed potentiometer
 - Includes game logic, collision detection, and score handling
+- High score kept in EEPROM, shown at start-up
 - Example for embedded control and interactive game development
 
 ### 3. XY Plotter
@@ -68,7 +69,8 @@ tools/host-check/check.sh
 This compiles every sketch with `g++` against small stub headers (syntax and
 type errors only, no hardware emulation) and then runs the unit tests in
 `tools/host-check/tests/` for the hardware-independent logic (Pong ball
-physics and AI, spectrum peak hold) with AddressSanitizer/UBSan.
+physics and AI, Snake board and collision rules, spectrum peak hold) with
+AddressSanitizer/UBSan.
 
 ## Goals
 These projects were created to:

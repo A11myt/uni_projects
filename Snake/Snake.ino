@@ -1,4 +1,6 @@
+#include <EEPROM.h>     // high score storage (part of the Arduino AVR core)
 #include "LedControl.h" // LedControl library is used for controlling a LED matrix. Find it using Library Manager or download zip here: https://github.com/wayoda/LedControl
+#include "SnakeLogic.h" // board, movement, food and collision logic (unit-tested on the host)
 
 
 // --------------------------------------------------------------- //
@@ -35,45 +37,32 @@ const short initialSnakeLength = 3;
 
 LedControl matrix(Pin::DIN, Pin::CLK, Pin::CS, 1);
 
-struct Point {
-  int row = 0, col = 0;
-  Point(int row = 0, int col = 0): row(row), col(col) {}
-};
-
 struct Coordinate {
   int x = 0, y = 0;
   Coordinate(int x = 0, int y = 0): x(x), y(y) {}
 };
 
+// board, snake and food (see SnakeLogic.h)
+snake::Game game;
 bool win = false;
 bool gameOver = false;
 
-// primary snake head coordinates (snake head), it will be randomly generated
-Point snake;
+// best score so far, kept in EEPROM (see EEPROM_* below)
+int highScore = 0;
 
-// food is not anywhere yet
-Point food(-1, -1);
+// EEPROM addresses of the high score slot
+const int EEPROM_MAGIC_ADDR = 0;
+const int EEPROM_SCORE_ADDR = 1;
 
 // construct with default values in case the user turns off the calibration
 Coordinate joystickHome(500, 500);
 
-// snake parameters
-int snakeLength = initialSnakeLength; // choosed by the user in the config section
-int snakeSpeed = 1; // will be set according to potentiometer value, cannot be 0
-int snakeDirection = 0; // if it is 0, the snake does not move
+// will be set according to potentiometer value, cannot be 0
+int snakeSpeed = 1;
 unsigned long lastMoveAt = 0;
-
-// direction constants
-const short up     = 1;
-const short right  = 2;
-const short down   = 3; // 'down - 2' must be 'up'
-const short left   = 4; // 'left - 2' must be 'right'
 
 // threshold where movement of the joystick will be accepted
 const int joystickThreshold = 160;
-
-// snake body segments storage
-int gameboard[8][8] = {};
 
 
 
@@ -85,21 +74,27 @@ void calibrateJoystick();
 void generateFood();
 void scanJoystick();
 void calculateSnake();
-void fixEdge();
+void drawBoard();
 void handleGameStates();
 void unrollSnake();
 void dumpGameBoard();
+void loadHighScore();
+void saveHighScore(int score);
 bool joystickMoved();
 void waitForJoystickRelease();
 void showSnakeMessage();
+void showHighScoreMessage();
 void showGameOverMessage();
 void showWinMessage();
+void showNewRecordAnimation();
 void showScoreMessage(int score);
+long randomBelow(long n);
 
 
 void setup() {
   Serial.begin(115200);  // set the same baud rate on your Serial Monitor
   initialize();         // initialize pins & LED matrix
+  loadHighScore();      // read the best score from EEPROM
   calibrateJoystick(); // calibrate the joystick home (do not touch it)
   showSnakeMessage(); // scrolls the 'snake' message around the matrix
 }
@@ -125,42 +120,31 @@ void loop() {
 // --------------------------------------------------------------- //
 
 
+long randomBelow(long n) {
+  return random(n);
+}
+
+
 // if there is no food, generate one, also check for victory
 void generateFood() {
-  if (food.row == -1 || food.col == -1) {
-    // self-explanatory
-    if (snakeLength >= 64) {
-      win = true;
-      return; // prevent the food generator from running, in this case it would run forever, because it will not be able to find a pixel without a snake
-    }
-
-    // generate food until it is in the right position
-    do {
-      food.col = random(8);
-      food.row = random(8);
-    } while (gameboard[food.row][food.col] > 0
-             || (food.row == snake.row && food.col == snake.col)); // the head is not on the board before the first move
-  }
+  if (snake::hasFood(game)) return;
+  // a full board has no place for food: the player has won
+  if (!snake::placeFood(game, randomBelow)) win = true;
 }
 
 
 // watches joystick movements & blinks with food
 void scanJoystick() {
-  const int previousDirection = snakeDirection;
   const int joystickYValue = analogRead(Pin::joystickY);
   const int joystickXValue = analogRead(Pin::joystickX);
-  int requestedDirection = previousDirection;
+  snake::Direction requested = snake::NONE;
 
-  if (joystickYValue < joystickHome.y - joystickThreshold) requestedDirection = up;
-  else if (joystickYValue > joystickHome.y + joystickThreshold) requestedDirection = down;
-  else if (joystickXValue < joystickHome.x - joystickThreshold) requestedDirection = left;
-  else if (joystickXValue > joystickHome.x + joystickThreshold) requestedDirection = right;
+  if (joystickYValue < joystickHome.y - joystickThreshold) requested = snake::UP;
+  else if (joystickYValue > joystickHome.y + joystickThreshold) requested = snake::DOWN;
+  else if (joystickXValue < joystickHome.x - joystickThreshold) requested = snake::LEFT;
+  else if (joystickXValue > joystickHome.x + joystickThreshold) requested = snake::RIGHT;
 
-  const bool isReverse = (requestedDirection == up && previousDirection == down)
-                      || (requestedDirection == down && previousDirection == up)
-                      || (requestedDirection == left && previousDirection == right)
-                      || (requestedDirection == right && previousDirection == left);
-  if (!isReverse) snakeDirection = requestedDirection;
+  snake::steer(game, requested); // ignores turning back into the body
 
   const float rawSpeed = constrain(analogRead(Pin::potentiometer), 0, 1023) / 1023.0f;
   snakeSpeed = 10 + static_cast<int>(pow(rawSpeed, 3.5f) * 990.0f);
@@ -170,92 +154,34 @@ void scanJoystick() {
   if (millis() - lastFoodBlinkAt >= 150) {
     lastFoodBlinkAt = millis();
     foodVisible = !foodVisible;
-    if (food.row >= 0 && food.col >= 0) {
-      matrix.setLed(0, food.row, food.col, foodVisible ? 1 : 0);
+    if (snake::hasFood(game)) {
+      matrix.setLed(0, game.food.row, game.food.col, foodVisible ? 1 : 0);
     }
   }
 }
 
 
-// calculate snake movement data
+// moves the snake one step and draws it
 void calculateSnake() {
-  switch (snakeDirection) {
-    case up:
-      snake.row--;
-      fixEdge();
-      matrix.setLed(0, snake.row, snake.col, 1);
-      break;
+  const snake::Event event = snake::step(game);
+  if (event == snake::IDLE) return;
 
-    case right:
-      snake.col++;
-      fixEdge();
-      matrix.setLed(0, snake.row, snake.col, 1);
-      break;
-
-    case down:
-      snake.row++;
-      fixEdge();
-      matrix.setLed(0, snake.row, snake.col, 1);
-      break;
-
-    case left:
-      snake.col--;
-      fixEdge();
-      matrix.setLed(0, snake.row, snake.col, 1);
-      break;
-
-    default: // if the snake is not moving, exit
-      return;
-  }
-
-  // if there is a snake body segment, this will cause the end of the game (snake must be moving)
-  if (gameboard[snake.row][snake.col] > 1 && snakeDirection != 0) {
+  matrix.setLed(0, game.head.row, game.head.col, 1);
+  if (event == snake::GAME_OVER) {
     gameOver = true;
     return;
   }
-
-  // check if the food was eaten
-  if (snake.row == food.row && snake.col == food.col) {
-    food.row = -1; // reset food
-    food.col = -1;
-
-    // increment snake length
-    snakeLength++;
-
-    // increment all the snake body segments
-    for (int row = 0; row < 8; row++) {
-      for (int col = 0; col < 8; col++) {
-        if (gameboard[row][col] > 0 ) {
-          gameboard[row][col]++;
-        }
-      }
-    }
-  }
-
-  // add new segment at the snake head location
-  gameboard[snake.row][snake.col] = snakeLength + 1; // will be decremented in a moment
-
-  // decrement all the snake body segments, if segment is 0, turn the corresponding led off
-  for (int row = 0; row < 8; row++) {
-    for (int col = 0; col < 8; col++) {
-      // if there is a body segment, decrement it's value
-      if (gameboard[row][col] > 0 ) {
-        gameboard[row][col]--;
-      }
-
-      // display the current pixel
-      matrix.setLed(0, row, col, gameboard[row][col] == 0 ? 0 : 1);
-    }
-  }
+  drawBoard();
 }
 
 
-// causes the snake to appear on the other side of the screen if it gets out of the edge
-void fixEdge() {
-  snake.col < 0 ? snake.col += 8 : 0;
-  snake.col > 7 ? snake.col -= 8 : 0;
-  snake.row < 0 ? snake.row += 8 : 0;
-  snake.row > 7 ? snake.row -= 8 : 0;
+// shows every body segment, switches empty cells off
+void drawBoard() {
+  for (int row = 0; row < snake::SIZE; row++) {
+    for (int col = 0; col < snake::SIZE; col++) {
+      matrix.setLed(0, row, col, game.board[row][col] == 0 ? 0 : 1);
+    }
+  }
 }
 
 
@@ -263,7 +189,12 @@ void handleGameStates() {
   if (gameOver || win) {
     unrollSnake();
 
-    showScoreMessage(snakeLength - initialSnakeLength);
+    const int score = snake::score(game, initialSnakeLength);
+    showScoreMessage(score);
+    if (score > highScore) {
+      saveHighScore(score);
+      showNewRecordAnimation();
+    }
 
     if (gameOver) showGameOverMessage();
     else if (win) showWinMessage();
@@ -271,13 +202,7 @@ void handleGameStates() {
     // re-init the game
     win = false;
     gameOver = false;
-    snake.row = random(8);
-    snake.col = random(8);
-    food.row = -1;
-    food.col = -1;
-    snakeLength = initialSnakeLength;
-    snakeDirection = 0;
-    memset(gameboard, 0, sizeof(gameboard[0][0]) * 8 * 8);
+    snake::reset(game, initialSnakeLength, snake::Point{static_cast<int>(random(8)), static_cast<int>(random(8))});
     matrix.clearDisplay(0);
   }
 }
@@ -285,7 +210,7 @@ void handleGameStates() {
 
 void unrollSnake() {
   // switch off the food LED
-  matrix.setLed(0, food.row, food.col, 0);
+  if (snake::hasFood(game)) matrix.setLed(0, game.food.row, game.food.col, 0);
 
   delay(800);
 
@@ -294,18 +219,14 @@ void unrollSnake() {
     // invert the screen
     for (int row = 0; row < 8; row++) {
       for (int col = 0; col < 8; col++) {
-        matrix.setLed(0, row, col, gameboard[row][col] == 0 ? 1 : 0);
+        matrix.setLed(0, row, col, game.board[row][col] == 0 ? 1 : 0);
       }
     }
 
     delay(20);
 
     // invert it back
-    for (int row = 0; row < 8; row++) {
-      for (int col = 0; col < 8; col++) {
-        matrix.setLed(0, row, col, gameboard[row][col] == 0 ? 0 : 1);
-      }
-    }
+    drawBoard();
 
     delay(50);
 
@@ -314,10 +235,10 @@ void unrollSnake() {
 
   delay(600);
 
-  for (int i = 1; i <= snakeLength; i++) {
+  for (int i = 1; i <= game.length; i++) {
     for (int row = 0; row < 8; row++) {
       for (int col = 0; col < 8; col++) {
-        if (gameboard[row][col] == i) {
+        if (game.board[row][col] == i) {
           matrix.setLed(0, row, col, 0);
           delay(100);
         }
@@ -353,9 +274,26 @@ void initialize() {
   matrix.clearDisplay(0);
 
   randomSeed(analogRead(A5));
-  snake.row = random(8);
-  snake.col = random(8);
+  snake::reset(game, initialSnakeLength, snake::Point{static_cast<int>(random(8)), static_cast<int>(random(8))});
   lastMoveAt = millis();
+}
+
+
+// reads the best score from EEPROM (0 if it was never written)
+void loadHighScore() {
+  highScore = snake::decodeHighScore(EEPROM.read(EEPROM_MAGIC_ADDR), EEPROM.read(EEPROM_SCORE_ADDR));
+  Serial.print("High score: ");
+  Serial.println(highScore);
+}
+
+
+// update() only writes changed bytes, which spares the EEPROM cells
+void saveHighScore(int score) {
+  highScore = score;
+  EEPROM.update(EEPROM_SCORE_ADDR, static_cast<uint8_t>(score));
+  EEPROM.update(EEPROM_MAGIC_ADDR, snake::HIGH_SCORE_MAGIC);
+  Serial.print("New high score: ");
+  Serial.println(highScore);
 }
 
 
@@ -363,9 +301,9 @@ void dumpGameBoard() {
   String buff = "\n\n\n";
   for (int row = 0; row < 8; row++) {
     for (int col = 0; col < 8; col++) {
-      if (gameboard[row][col] < 10) buff += " ";
-      if (gameboard[row][col] != 0) buff += gameboard[row][col];
-      else if (col == food.col && row == food.row) buff += "@";
+      if (game.board[row][col] < 10) buff += " ";
+      if (game.board[row][col] != 0) buff += game.board[row][col];
+      else if (col == game.food.col && row == game.food.row) buff += "@";
       else buff += "-";
       buff += " ";
     }
@@ -519,6 +457,19 @@ const PROGMEM bool digits[][8][8] = {
 };
 
 
+// 'HI' label for the high score (digits follow 6 px before its end, like after 'SCORE:')
+const PROGMEM bool highScoreMessage[8][30] = {
+  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+  {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0},
+  {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+  {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+  {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+  {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+  {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+  {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0}
+};
+
+
 // true while the joystick is pushed out of its calibrated home position
 bool joystickMoved() {
   const int y = analogRead(Pin::joystickY);
@@ -559,7 +510,11 @@ void scrollMessage(const bool (&message)[8][W]) {
 void showSnakeMessage() {
   scrollMessage(snakeMessage);
   matrix.clearDisplay(0);
-  waitForJoystickRelease();
+  if (joystickMoved()) {
+    waitForJoystickRelease(); // skipped: start right away
+    return;
+  }
+  showHighScoreMessage();
 }
 
 
@@ -586,43 +541,68 @@ void showWinMessage() {
 }
 
 
+// scrolls a label bitmap followed by a number (0...99) around the matrix.
+// The digits start 6 px before the end of the label (its last columns are blank).
+template <size_t W>
+void scrollNumberMessage(const bool (&label)[8][W], int number) {
+  if (number < 0 || number > 99) return;
+
+  const int digitStart = static_cast<int>(W) - 6;
+  const int digitCount = number >= 10 ? 2 : 1; // no leading zero
+  const int end = digitStart + 8 * digitCount;
+  const int first = number / 10;
+  const int second = number % 10;
+
+  for (int d = 0; d <= end; d++) {
+    for (int col = 0; col < 8; col++) {
+      delay(messageSpeed);
+      for (int row = 0; row < 8; row++) {
+        const int v = col + d; // column in the virtual 'label + digits' strip
+        bool on = false;
+        if (v < digitStart) {
+          on = pgm_read_byte(&(label[row][v]));
+        } else if (v < end) {
+          const int k = v - digitStart;
+          const int digit = (digitCount == 2 && k < 8) ? first : second;
+          on = pgm_read_byte(&(digits[digit][row][k % 8]));
+        }
+        matrix.setLed(0, row, col, on);
+      }
+    }
+
+    // if the joystick is moved, exit the message
+    if (joystickMoved()) break;
+  }
+
+  matrix.clearDisplay(0);
+}
+
+
 // scrolls the 'score' message with numbers around the matrix
 void showScoreMessage(int score) {
-  if (score < 0 || score > 99) return;
+  scrollNumberMessage(scoreMessage, score);
+}
 
-  // specify score digits
-  int second = score % 10;
-  int first = (score / 10) % 10;
 
-  [&] {
-    for (int d = 0; d < static_cast<int>(sizeof(scoreMessage[0]) + 2 * sizeof(digits[0][0])); d++) {
-      for (int col = 0; col < 8; col++) {
-        delay(messageSpeed);
-        for (int row = 0; row < 8; row++) {
-          if (d <= static_cast<int>(sizeof(scoreMessage[0])) - 8) {
-            matrix.setLed(0, row, col, pgm_read_byte(&(scoreMessage[row][col + d])));
-          }
+// scrolls 'HI' and the best score, skipped if there is none yet
+void showHighScoreMessage() {
+  if (highScore <= 0) return;
+  scrollNumberMessage(highScoreMessage, highScore);
+  waitForJoystickRelease();
+}
 
-          int c = col + d - static_cast<int>(sizeof(scoreMessage[0])) + 6; // move 6 px in front of the previous message
 
-          // if the score is < 10, shift out the first digit (zero)
-          if (score < 10) c += 8;
-
-          if (c >= 0 && c < 8) {
-            if (first > 0) matrix.setLed(0, row, col, pgm_read_byte(&(digits[first][row][c]))); // show only if score is >= 10 (see above)
-          } else {
-            c -= 8;
-            if (c >= 0 && c < 8) {
-              matrix.setLed(0, row, col, pgm_read_byte(&(digits[second][row][c]))); // show always
-            }
-          }
-        }
-      }
-
-      // if the joystick is moved, exit the message
-      if (joystickMoved()) return; // return the lambda function
+// new high score: blink the border of the matrix a few times
+void showNewRecordAnimation() {
+  for (int i = 0; i < 6 && !joystickMoved(); i++) {
+    for (int k = 0; k < 8; k++) {
+      const bool on = i % 2 == 0;
+      matrix.setLed(0, 0, k, on);
+      matrix.setLed(0, 7, k, on);
+      matrix.setLed(0, k, 0, on);
+      matrix.setLed(0, k, 7, on);
     }
-  }();
-
+    delay(200);
+  }
   matrix.clearDisplay(0);
 }

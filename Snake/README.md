@@ -29,12 +29,26 @@ All pins are set in the `Pin` struct at the top of `Snake.ino`.
 ## Libraries
 
 - [LedControl](https://github.com/wayoda/LedControl) (Library Manager: "LedControl")
+- EEPROM (part of the Arduino AVR core, nothing to install)
 
 ## How to play
 
 1. Power on and do **not** touch the joystick: it is calibrated during the first moments.
-2. "SNAKE" scrolls over the matrix. Move the joystick to skip it and start.
+2. "SNAKE" scrolls over the matrix, followed by the high score ("HI 12") once
+   there is one. Move the joystick to skip it and start.
 3. Eat the blinking dot. Turn the potentiometer to change the speed.
 4. Running into yourself ends the game and scrolls the score. Filling the whole board flashes the matrix (win).
+5. A new high score makes the border of the matrix blink. It is stored in the
+   EEPROM (bytes 0 and 1), so it survives a power cycle.
+
+To reset the high score, run `EEPROM.write(0, 0);` once (for example from a
+tiny sketch) or flash an EEPROM-clear example.
+
+## Code
+
+The board, movement, wrap-around, food placement and collision rules live in
+`SnakeLogic.h` without any Arduino dependency. They are unit-tested on the host
+by `tools/host-check/tests/snake_logic_test.cpp` (run `tools/host-check/check.sh`).
+`Snake.ino` only reads the joystick, calls these functions and draws the board.
 
 Uncomment `dumpGameBoard()` in `loop()` to print the board to the serial monitor (115200 baud).
