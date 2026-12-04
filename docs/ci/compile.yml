@@ -1,0 +1,54 @@
+name: Compile sketches
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  host-check:
+    name: Host compile check (g++ + stubs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/host-check/check.sh
+
+  avr:
+    name: Arduino Uno (Snake, XY_Plotter)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/compile-sketches@v1
+        with:
+          fqbn: arduino:avr:uno
+          sketch-paths: |
+            - Snake
+            - XY_Plotter
+          libraries: |
+            - name: LedControl
+            - name: LiquidCrystal I2C
+            - name: SD
+
+  esp32:
+    name: ESP32 (Pong, Spektrum_Visualizer)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/compile-sketches@v1
+        with:
+          fqbn: esp32:esp32:esp32
+          # The matrix library uses the ESP32 core 2.x timer API, which changed in 3.0.
+          platforms: |
+            - name: esp32:esp32
+              source-url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+              version: 2.0.17
+          sketch-paths: |
+            - Pong
+            - Spektrum_Visualizer
+          libraries: |
+            - name: Adafruit GFX Library
+            - name: Adafruit BusIO
+            - source-url: https://github.com/NeoCat/ESP32-P3RGB64x32MatrixPanel.git

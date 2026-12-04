@@ -1,5 +1,3 @@
-#include <stdio.h>
-#include <stdlib.h>
 #include <SPI.h>
 #include <SD.h>
 #include <Wire.h>
@@ -11,485 +9,434 @@ int xPin = 500;
 int yPin = 500;
 int button = 500;
 int menu = 1;
-int subMenu = 0;
+const int MENU_ENTRIES = 4;
 const int chipSelect = 10;
-const int height = 820;
-const int width = 1189;
+const int height = 820;   // Zeichenbereich in Schritten (Y)
+const int width = 1189;   // Zeichenbereich in Schritten (X)
 int xPos = 0;
 int yPos = 0;
 int newX = 0;
 int newY = 0;
 
 //stepper setup
-const int stepPinY = 6; 
+const int stepPinY = 6;
 const int dirPinY = 5;
-const int stepPinX = 4; 
-const int dirPinX = 3; 
+const int stepPinX = 4;
+const int dirPinX = 3;
 const int enaPin = 7;
 const int Speed = 2;
-const int csPin = 10;
 
-//Die Funktion str2Double koennt ihr aufrufen, wenn ihr aus einem String z.B. "0.01303" einen double Wert machen wollt
-double str2Double(String val) {
+// Joystick-Schwellen (analogRead 0..1023)
+const int JOY_UP = 1000;
+const int JOY_DOWN = 20;
 
-  char buf[256];
-  strcpy(buf, val.c_str());
-  double x = atof(buf);
-  return x;
-}
+// Vorwaertsdeklarationen (die Arduino-IDE erzeugt sie automatisch,
+// normale C++-Compiler nicht)
+void updateMenu();
+void execute();
+void freeDraw();
+void analytics();
+void fileMenu();
+void drawPic(const String &fileName);
+void moveTo(int x, int y);
+void goHome();
+void outline();
+void right(int steps);
+void left(int steps);
+void up(int steps);
+void down(int steps);
+void waitForButtonRelease();
 
-//Die Funktion str2Int koennt ihr aufrufen, wenn ihr aus einem String z.B. "243" einen int Wert machen wollt
-int str2Int(String val) {
-
-  char buf[256];
-  strcpy(buf, val.c_str());
-  int x = atoi(buf);
-  return x;
-}
-
-
-void setup() 
+void setup()
 {
-digitalWrite(enaPin,LOW);
-Serial.begin(9600);
-lcd.init();
-lcd.backlight();
-updateMenu();
-pinMode(enaPin,OUTPUT);
-  digitalWrite(enaPin,HIGH);
-  
-  pinMode(stepPinX,OUTPUT); 
-  pinMode(dirPinX,OUTPUT);
-  digitalWrite(dirPinX,HIGH);
-  digitalWrite(stepPinX,LOW);
+  Serial.begin(9600);
+  lcd.init();
+  lcd.backlight();
+  updateMenu();
 
-  pinMode(stepPinY,OUTPUT); 
-  pinMode(dirPinY,OUTPUT);
-  digitalWrite(dirPinY,HIGH);
-  digitalWrite(stepPinY,LOW);
+  pinMode(enaPin, OUTPUT);
+  digitalWrite(enaPin, HIGH);
+
+  pinMode(stepPinX, OUTPUT);
+  pinMode(dirPinX, OUTPUT);
+  digitalWrite(dirPinX, HIGH);
+  digitalWrite(stepPinX, LOW);
+
+  pinMode(stepPinY, OUTPUT);
+  pinMode(dirPinY, OUTPUT);
+  digitalWrite(dirPinY, HIGH);
+  digitalWrite(stepPinY, LOW);
 
   //versuche die SD-Karte zu initialisieren
-  if (!SD.begin(chipSelect)){
-    Serial.println("Card failed or not present");
+  if (!SD.begin(chipSelect)) {
+    Serial.println(F("Card failed or not present"));
     return;
   }
-  
 
-  Serial.println("card initialized.");
+  Serial.println(F("card initialized."));
   outline();
 }
 
-void loop() //ließt die werte vom Joystick aus und setzt Variable für den Menübeitrag
-{ 
+void loop() //liest die Werte vom Joystick aus und setzt Variable fuer den Menueeintrag
+{
   yPin = analogRead(A0);
   xPin = analogRead(A1);
   button = analogRead(A2);
-  if (button == 0)
+
+  if (button == 0) {
+    waitForButtonRelease();
     execute();
-  if(yPin >= 1000)
-  {
-   menu--;
-   updateMenu();
+    updateMenu();
+    waitForButtonRelease();
   }
-  while(yPin >= 1000)
-  {
-   delay(200);
-   break;
-  }
-  
-  if(yPin <= 20)
-  {
-   menu++;
-   updateMenu();
-  }
-  while(yPin <= 20)
-  {
-   delay(200);
-   break;
-  } 
 
-
-
-
-}
-
-void updateMenu() //Aktualisiert die Anzeige, wenn ein neuer Menüeintrag ausgewält wurde
-{
-  switch(menu)
-  {
-    case 0:
-    menu = 1;
-    break;
-
-    case 1:
-    lcd.clear();
-    lcd.print(">Zufalliges Raster<");
-    lcd.setCursor(0,1);
-    lcd.print("Freies Malen");
-    lcd.setCursor(0,2);
-    lcd.print("Joystick Analyse");
-    lcd.setCursor(0,3);
-    lcd.print("Bild");
-    break;
-    
-    case 2:
-    lcd.clear();
-    lcd.print("Zufalliges Raster");
-    lcd.setCursor(0,1);
-    lcd.print(">Freies Malen<");
-    lcd.setCursor(0,2);
-    lcd.print("Joystick Analyse");
-    lcd.setCursor(0,3);
-    lcd.print("Bild");
-    break;
-    
-    case 3:
-    lcd.clear();
-    lcd.print("Zufalliges Raster");
-    lcd.setCursor(0,1);
-    lcd.print("Freies Malen");
-    lcd.setCursor(0,2);
-    lcd.print(">Joystick Analyse<");
-    lcd.setCursor(0,3);
-    lcd.print("Bild");
-    break;
-    
-    case 4:
-    lcd.clear();
-    lcd.print("Zufalliges Raster");
-    lcd.setCursor(0,1);
-    lcd.print("Freies Malen");
-    lcd.setCursor(0,2);
-    lcd.print("Joystick Analyse");
-    lcd.setCursor(0,3);
-    lcd.print(">Bild<");
-    break;
-    
-    case 5:
-    menu=4;
-    break;
+  if (yPin >= JOY_UP) {
+    menu--;
+    updateMenu();
+    delay(200);
+  } else if (yPin <= JOY_DOWN) {
+    menu++;
+    updateMenu();
+    delay(200);
   }
 }
 
-void execute() //führt ausgewählten Menüeintrag aus, wenn der Button gedrückt wird
+void waitForButtonRelease()
 {
-  switch(menu)
+  while (analogRead(A2) == 0) {}
+  delay(50); // entprellen
+}
+
+void updateMenu() //Aktualisiert die Anzeige, wenn ein neuer Menueeintrag ausgewaehlt wurde
+{
+  menu = constrain(menu, 1, MENU_ENTRIES);
+
+  lcd.clear();
+  lcd.print(menu == 1 ? F(">Zufalliges Raster<") : F("Zufalliges Raster"));
+  lcd.setCursor(0, 1);
+  lcd.print(menu == 2 ? F(">Freies Malen<") : F("Freies Malen"));
+  lcd.setCursor(0, 2);
+  lcd.print(menu == 3 ? F(">Joystick Analyse<") : F("Joystick Analyse"));
+  lcd.setCursor(0, 3);
+  lcd.print(menu == 4 ? F(">Bild<") : F("Bild"));
+}
+
+void execute() //fuehrt ausgewaehlten Menueeintrag aus, wenn der Button gedrueckt wird
+{
+  switch (menu)
   {
     case 1:
-    break;
+      // "Zufaelliges Raster" ist noch nicht implementiert
+      break;
 
     case 2:
-    freeDraw();
-    break;
+      freeDraw();
+      break;
 
     case 3:
-    analytics();
-    break;
+      analytics();
+      break;
 
     case 4:
-    fileMenu();
-    break;
+      fileMenu();
+      break;
   }
 }
 
 void freeDraw()
 {
- yPin = analogRead(A0);
- xPin = analogRead(A1);
- button = analogRead(A2);
- while (analogRead(A2)>0)
- {
-  while (analogRead(A1) > 520)
-      {
-        right(1);
-        delay(500/(analogRead(A1)/2));
-       if (analogRead(A0)> 500)
-        {up(1);
-        delay(500/(analogRead(A0)/2));}
-       else if (analogRead(A0)< 480)
-        {down(1);
-        delay((analogRead(A0)*2)/500);}
-      }
-      
-    while (analogRead(A1) < 510)
-      {
-        left(1);
-        delay((analogRead(A1)*2)/500);
-       if (analogRead(A0)> 500)
-        {up(1);
-        delay(500/(analogRead(A0)/2));}
-       else if (analogRead(A0)< 480)
-        {down(1);
-        delay((analogRead(A0)*2)/500);}
-      }
-     while (analogRead(A0) > 490)
-      {
-        up(1);
-        delay(500/(analogRead(A0)/2));
-       if (analogRead(A1)> 520)
-        {right(1);
-        delay(500/(analogRead(A1)/2));}
-       else if (analogRead(A1)< 510)
-        {left(1);
-        delay((analogRead(A1)*2)/500);}
-      }
-      
-    while (analogRead(A0) < 475)
-      {
-        down(1);
-        delay((analogRead(A0)*2)/500);
-       if (analogRead(A1)> 520)
-        {right(1);
-        delay(500/(analogRead(A1)/2));}
-       else if (analogRead(A1)< 510)
-        {left(1);
-        delay((analogRead(A1)*2)/500);}
- 
-      }
- 
-  
-    }
-     while (yPos > 0)
-    down(1);
-  while (xPos > 0)
-    left(1);
-    delay(300);
-}
-
-void analytics()
-{
-  up(height/2);
-  right(width/4);
-    up(30);
-    down(60);
-    up(30);
-  right(width/4);
-    up(30);
-    down(60);
-    up(30);
-  right(width/4);
-    up(30);
-    down(60);
-    up(30);
-  right(width/4);
-  up(height/2);
-  left(width/2);
-  down(height/4);
-    left(30);
-    right(60);
-    left(30);
-  down(height/4);
-    left(30);
-    right(60);
-    left(30);
-  down(height/4);
-    left(30);
-    right(60);
-    left(30);
-  down(height/4);
-  up(height/2);
-while (analogRead(A2) > 0)
-{
-  while ((xPos/width) < (analogRead(A1)/1023)) 
-    {right(1);
-    if ((yPos/height) < (analogRead(A0)/1023))
-      up(1);
-    if ((yPos/height) > (analogRead(A0)/1023))
-      down(1);
-    }
-  while ((xPos/width) > (analogRead(A1)/1023)) 
-    {left(1);
-    if ((yPos/height) < (analogRead(A0)/1023))
-      up(1);
-    if ((yPos/height) > (analogRead(A0)/1023))
-      down(1);
-    }
-  while ((yPos/height) < (analogRead(A0)/1023)) 
-    {up(1);
-    if ((xPos/width) < (analogRead(A1)/1023))
+  while (analogRead(A2) > 0)
+  {
+    while (analogRead(A1) > 520)
+    {
       right(1);
-    if ((xPos/width) > (analogRead(A1)/1023))
-      left(1);
+      delay(500 / (analogRead(A1) / 2));
+      if (analogRead(A0) > 500)
+      { up(1);
+        delay(500 / (analogRead(A0) / 2));
+      }
+      else if (analogRead(A0) < 480)
+      { down(1);
+        delay((analogRead(A0) * 2) / 500);
+      }
     }
-    
-  
-}  
- while (yPos > 0)
-    down(1);
-  while (xPos > 0)
-    left(1);
+
+    while (analogRead(A1) < 510)
+    {
+      left(1);
+      delay((analogRead(A1) * 2) / 500);
+      if (analogRead(A0) > 500)
+      { up(1);
+        delay(500 / (analogRead(A0) / 2));
+      }
+      else if (analogRead(A0) < 480)
+      { down(1);
+        delay((analogRead(A0) * 2) / 500);
+      }
+    }
+    while (analogRead(A0) > 490)
+    {
+      up(1);
+      delay(500 / (analogRead(A0) / 2));
+      if (analogRead(A1) > 520)
+      { right(1);
+        delay(500 / (analogRead(A1) / 2));
+      }
+      else if (analogRead(A1) < 510)
+      { left(1);
+        delay((analogRead(A1) * 2) / 500);
+      }
+    }
+
+    while (analogRead(A0) < 475)
+    {
+      down(1);
+      delay((analogRead(A0) * 2) / 500);
+      if (analogRead(A1) > 520)
+      { right(1);
+        delay(500 / (analogRead(A1) / 2));
+      }
+      else if (analogRead(A1) < 510)
+      { left(1);
+        delay((analogRead(A1) * 2) / 500);
+      }
+    }
+  }
+  goHome();
+  delay(300);
 }
 
+void analytics() //zeichnet ein Achsenkreuz und folgt danach der absoluten Joystick-Position
+{
+  up(height / 2);
+  right(width / 4);
+  up(30);
+  down(60);
+  up(30);
+  right(width / 4);
+  up(30);
+  down(60);
+  up(30);
+  right(width / 4);
+  up(30);
+  down(60);
+  up(30);
+  right(width / 4);
+  up(height / 2);
+  left(width / 2);
+  down(height / 4);
+  left(30);
+  right(60);
+  left(30);
+  down(height / 4);
+  left(30);
+  right(60);
+  left(30);
+  down(height / 4);
+  left(30);
+  right(60);
+  left(30);
+  down(height / 4);
+  up(height / 2);
+
+  // Joystick-Ausschlag (0..1023) auf den Zeichenbereich abbilden.
+  // Vorher wurde hier mit Ganzzahlen geteilt (xPos/width), das ergab
+  // immer 0, der Stift hat sich also nie bewegt.
+  while (analogRead(A2) > 0)
+  {
+    const int targetX = map(analogRead(A1), 0, 1023, 0, width);
+    const int targetY = map(analogRead(A0), 0, 1023, 0, height);
+    if (xPos < targetX) right(1);
+    else if (xPos > targetX) left(1);
+    if (yPos < targetY) up(1);
+    else if (yPos > targetY) down(1);
+  }
+  goHome();
+}
+
+// Laedt den Namen der n-ten .TXT-Datei im Wurzelverzeichnis der SD-Karte.
+// Gibt false zurueck, wenn es weniger Dateien gibt. Die Namen werden nicht
+// zwischengespeichert, damit der Arduino Uno nicht zu wenig RAM hat.
+bool nthPictureFile(int n, String &name)
+{
+  File root = SD.open("/");
+  if (!root) return false;
+  int index = 0;
+  bool found = false;
+  while (true) {
+    File entry = root.openNextFile();
+    if (!entry) break;
+    String entryName = entry.name();
+    entryName.toUpperCase();
+    const bool isPicture = !entry.isDirectory() && entryName.endsWith(".TXT");
+    entry.close();
+    if (isPicture) {
+      if (index == n) {
+        name = entryName;
+        found = true;
+        break;
+      }
+      index++;
+    }
+  }
+  root.close();
+  return found;
+}
+
+// Untermenue "Bild": Eintrag 0 ist "Zurueck", danach die .TXT-Dateien.
+// Joystick hoch/runter waehlt, Button startet bzw. geht zurueck.
 void fileMenu()
 {
- while (subMenu = 1)
- {
-  yPin = analogRead(A0);
-  xPin = analogRead(A1);
-  button = analogRead(A2);
-  if (button == 0)
-  if(yPin >= 1000)
+  int selected = 0;
+  bool redraw = true;
+
+  while (true)
   {
-   file--;
-   updateSub();
+    if (redraw) {
+      const int first = (selected / 4) * 4; // 4 Zeilen pro Seite
+      lcd.clear();
+      for (int line = 0; line < 4; line++) {
+        const int entry = first + line;
+        String label;
+        if (entry == 0) {
+          label = "Zurueck";
+        } else if (!nthPictureFile(entry - 1, label)) {
+          break;
+        }
+        lcd.setCursor(0, line);
+        lcd.print(entry == selected ? ">" : " ");
+        lcd.print(label);
+      }
+      redraw = false;
+    }
+
+    yPin = analogRead(A0);
+    button = analogRead(A2);
+
+    if (button == 0) {
+      waitForButtonRelease();
+      if (selected == 0) return;
+      String fileName;
+      if (nthPictureFile(selected - 1, fileName)) {
+        lcd.clear();
+        lcd.print(F("Zeichne "));
+        lcd.print(fileName);
+        drawPic(fileName);
+      }
+      redraw = true;
+    } else if (yPin >= JOY_UP && selected > 0) {
+      selected--;
+      redraw = true;
+      delay(200);
+    } else if (yPin <= JOY_DOWN) {
+      String dummy;
+      if (nthPictureFile(selected, dummy)) { // gibt es einen naechsten Eintrag?
+        selected++;
+        redraw = true;
+      }
+      delay(200);
+    }
   }
-  while(yPin >= 1000)
-  {
-   delay(200);
-   break;
-  }
-  
-  if(yPin <= 20)
-  {
-   file++;
-   updateSub();
-  }
-  while(yPin <= 20)
-  {
-   delay(200);
-   break;
-  }
- }  
 }
 
-
-
-
-
-void drawPic(String fileName) //Öffnet die Textdatei und malt Inhalt anhand der auf 1 normierten Koordinaten (basier auf code von S. Böhning)
+void drawPic(const String &fileName) //Oeffnet die Textdatei und malt Inhalt anhand der auf 1 normierten Koordinaten (basiert auf Code von S. Boehning)
 {
-  //Name der Datei, die geoeffnet werden soll
-  //versuche die Datei zu oeffnen, wenn sie existiert
-  if (SD.exists(fileName)) {
-    Serial.println("file exists.");
-  } else {
-    Serial.println("file doesn't exist.");
-  }
   File dataFile = SD.open(fileName);
-  if(dataFile) {
-    Serial.println("file is available");
-    
+  if (dataFile) {
+    Serial.println(F("file is available"));
+
     //lese bis zum Ende der Datei aus
-    while (dataFile.available()){
-
-
+    while (dataFile.available()) {
       //lese bis zum naechsten Komma
       String x = dataFile.readStringUntil(',');
-      //lese bis zum naechsten Zeilenumsprung
+      //lese bis zum naechsten Zeilenumbruch
       String y = dataFile.readStringUntil('\n');
 
       //mache aus den Strings double Werte
-      double dx = str2Double(x);
-      double dy = 1- str2Double(y);
-      newX = dx*width;
-      newY = dy*height;
-      
-      while (newX > xPos)
-      {
-        right(1);
-       if (newY > yPos)
-        up(1);
-       else if (newY < yPos)
-        down(1);
-      }
-      
-      while (newX < xPos)
-      {
-        left(1);
-       if (newY > yPos)
-        up(1);
-       else if (newY < yPos)
-        down(1);
-
-      }
-      while (newY > yPos)
-      {
-        up(1);
-       if (newX > xPos)
-        up(1);
-       else if (newX < xPos)
-        down(1);
-
-      }
-      
-      while (newY < yPos)
-      {
-        down(1);
-       if (newX > xPos)
-        up(1);
-       else if (newX < xPos)
-        down(1);
- 
-      }
-      /*Serial.print(dx, DEC);
-      Serial.print("\t-\t");
-      Serial.println(dy, DEC);
-*/
+      const double dx = x.toDouble();
+      const double dy = 1 - y.toDouble();
+      newX = dx * width;
+      newY = dy * height;
+      moveTo(newX, newY);
     }
     dataFile.close();
   }
   else {
-    Serial.println("error opening datalog.txt");
+    Serial.print(F("error opening "));
+    Serial.println(fileName);
   }
-  while (yPos > 0)
-    down(1);
-  while (xPos > 0)
-    left(1);
+  goHome();
 }
-//Stepper Bewegungsrichtungen:
+
+// Faehrt (diagonal, solange beide Achsen noch nicht am Ziel sind) zu x/y.
+// Ziele ausserhalb des Zeichenbereichs werden auf den Rand begrenzt, sonst
+// wuerden die Schleifen nie enden.
+void moveTo(int x, int y)
+{
+  x = constrain(x, 0, width);
+  y = constrain(y, 0, height);
+  while (xPos != x || yPos != y)
+  {
+    if (xPos < x) right(1);
+    else if (xPos > x) left(1);
+    if (yPos < y) up(1);
+    else if (yPos > y) down(1);
+  }
+}
+
+void goHome()
+{
+  moveTo(0, 0);
+}
+
+//Stepper Bewegungsrichtungen. Jede Funktion bleibt am Rand des
+//Zeichenbereichs stehen, damit der Schlitten nicht gegen den Anschlag faehrt.
+void step(int stepPin)
+{
+  digitalWrite(stepPin, HIGH);
+  delay(Speed);
+  digitalWrite(stepPin, LOW);
+  delay(Speed);
+}
+
 void right(int steps)
 {
-  digitalWrite(enaPin,HIGH);
-  digitalWrite(dirPinX,HIGH); 
-   for(int x = 0; x < steps; x++) {
-    
-    digitalWrite(stepPinX,HIGH); 
-    delay(Speed); 
-    digitalWrite(stepPinX,LOW); 
-    delay(Speed); 
-    xPos++; 
-    }
+  digitalWrite(enaPin, HIGH);
+  digitalWrite(dirPinX, HIGH);
+  for (int x = 0; x < steps && xPos < width; x++) {
+    step(stepPinX);
+    xPos++;
+  }
 }
 
 void left(int steps)
 {
-  digitalWrite(enaPin,HIGH);
-  digitalWrite(dirPinX,LOW); 
-   for(int x = 0; x < steps; x++) {
-  
-    digitalWrite(stepPinX,HIGH); 
-    delay(Speed); 
-    digitalWrite(stepPinX,LOW); 
-    delay(Speed); 
-    xPos--; 
-    }
+  digitalWrite(enaPin, HIGH);
+  digitalWrite(dirPinX, LOW);
+  for (int x = 0; x < steps && xPos > 0; x++) {
+    step(stepPinX);
+    xPos--;
+  }
 }
+
 void up(int steps)
 {
-  digitalWrite(enaPin,HIGH);
-  digitalWrite(dirPinY,HIGH); 
-   for(int x = 0; x < steps; x++) {
-    
-    digitalWrite(stepPinY,HIGH); 
-    delay(Speed); 
-    digitalWrite(stepPinY,LOW); 
-    delay(Speed); 
-    yPos++; 
-    }
+  digitalWrite(enaPin, HIGH);
+  digitalWrite(dirPinY, HIGH);
+  for (int x = 0; x < steps && yPos < height; x++) {
+    step(stepPinY);
+    yPos++;
+  }
 }
 
 void down(int steps)
 {
-  digitalWrite(enaPin,HIGH);
-  digitalWrite(dirPinY,LOW); 
-   for(int x = 0; x < steps; x++) {
-    
-    digitalWrite(stepPinY,HIGH); 
-    delay(Speed); 
-    digitalWrite(stepPinY,LOW); 
-    delay(Speed); 
-    yPos--; 
-    }
+  digitalWrite(enaPin, HIGH);
+  digitalWrite(dirPinY, LOW);
+  for (int x = 0; x < steps && yPos > 0; x++) {
+    step(stepPinY);
+    yPos--;
+  }
 }
 
 void outline()  //Zeichnet Rahmen um Zeichenbereich
@@ -498,4 +445,4 @@ void outline()  //Zeichnet Rahmen um Zeichenbereich
   right(width);
   down(height);
   left(width);
-} 
+}

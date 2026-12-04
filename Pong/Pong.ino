@@ -3,8 +3,12 @@
 
 P3RGB64x32MatrixPanel ledmatrix(14, 19, 21, 27, 25, 26, 15, 32, 33, 12, 16, 17, 18);
 
-const uint8_t PLAYER1_IN = A4;
-const uint8_t PLAYER2_IN = A5;
+// Paddle potentiometers. Must be ADC1 pins that the matrix does not use:
+// A4/A5 are GPIO32/33 on the ESP32 core, which are LAT and OE of the matrix
+// above, so reading them breaks the display. GPIO34/39 are input-only ADC1
+// pins (the same ones the Spektrum_Visualizer uses for its audio inputs).
+const uint8_t PLAYER1_IN = 34;
+const uint8_t PLAYER2_IN = 39;
 const int CANVAS_WIDTH = 64;
 const int CANVAS_HEIGHT = 32;
 const int GUTTER_WIDTH = 2;
@@ -94,6 +98,8 @@ void drawGame() {
 
 void setup() {
   Serial.begin(115200);
+  pinMode(PLAYER1_IN, INPUT);
+  pinMode(PLAYER2_IN, INPUT);
   ledmatrix.begin();
   ledmatrix.setTextSize(1);
   ledmatrix.fillScreen(ledmatrix.color444(0, 0, 0));

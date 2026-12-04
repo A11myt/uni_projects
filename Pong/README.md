@@ -1,0 +1,36 @@
+# Pong (ESP32 + 64x32 RGB matrix)
+
+Two-player Pong on a 64x32 RGB LED matrix (P3 HUB75 panel), driven by an
+ESP32. Each player turns a potentiometer to move their paddle. The ball
+bounces off a paddle at an angle that depends on where it hits.
+
+Scores are printed on the serial port (115200 baud) as `PLAYER1SCORE:<n>` and
+`PLAYER2SCORE:<n>`, so a PC or a second board can display them.
+
+## Hardware
+
+- ESP32 dev board
+- 64x32 RGB LED matrix (HUB75, 1/16 scan) with a 5 V supply
+- 2x 10 kΩ potentiometer (wiper to the ESP32, outer pins to 3.3 V / GND)
+
+## Wiring
+
+| Signal | ESP32 GPIO |
+|---|---|
+| R1 / G1 / B1 | 14 / 19 / 21 |
+| R2 / G2 / B2 | 27 / 25 / 26 |
+| CLK / LAT / OE | 15 / 32 / 33 |
+| A / B / C / D | 12 / 16 / 17 / 18 |
+| Player 1 paddle (pot wiper) | 34 |
+| Player 2 paddle (pot wiper) | 39 |
+
+The matrix wiring is the same as in `Spektrum_Visualizer`.
+
+> The paddles used to be on `A4`/`A5`, which on the ESP32 are GPIO32/33, the
+> matrix's LAT and OE pins. They were moved to GPIO34/39 (input-only ADC1 pins).
+
+## Libraries
+
+- Adafruit GFX Library
+- [ESP32-P3RGB64x32MatrixPanel](https://github.com/NeoCat/ESP32-P3RGB64x32MatrixPanel)
+- ESP32 Arduino core 2.x (the matrix library does not build with core 3.x)
