@@ -19,6 +19,7 @@ Each project folder has its own README with hardware, wiring and libraries.
 - ESP32-based audio spectrum visualizer
 - Reads audio signals from a spectrum analyzer module
 - Displays the signal on a 64x32 RGB LED matrix
+- Peak-hold markers on top of the bars
 - Demonstrates analog input processing and real-time visualization
 
 ### 2. Snake
@@ -35,7 +36,9 @@ Each project folder has its own README with hardware, wiring and libraries.
 
 ### 4. Pong
 - Two-player Pong on an ESP32 and the same 64x32 RGB LED matrix
-- Each player turns a potentiometer to move a paddle; scores go out over serial
+- Each player turns a potentiometer to move a paddle; the score is shown on the
+  matrix and sent over serial
+- Optional single-player mode against a simple AI paddle
 - Focuses on real-time interaction and game state logic
 
 ## Technologies used
@@ -62,8 +65,10 @@ Arduino toolchain:
 tools/host-check/check.sh
 ```
 
-This compiles every sketch with `g++` against small stub headers. It catches
-syntax and type errors only; it does not emulate the hardware.
+This compiles every sketch with `g++` against small stub headers (syntax and
+type errors only, no hardware emulation) and then runs the unit tests in
+`tools/host-check/tests/` for the hardware-independent logic (Pong ball
+physics and AI, spectrum peak hold) with AddressSanitizer/UBSan.
 
 ## Goals
 These projects were created to:
