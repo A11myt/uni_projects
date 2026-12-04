@@ -29,32 +29,6 @@ const short messageSpeed = 5;
 const short initialSnakeLength = 3;
 
 
-void setup() {
-  Serial.begin(115200);  // set the same baud rate on your Serial Monitor
-  initialize();         // initialize pins & LED matrix
-  calibrateJoystick(); // calibrate the joystick home (do not touch it)
-  showSnakeMessage(); // scrolls the 'snake' message around the matrix
-}
-
-
-void loop() {
-  generateFood();    // if there is no food, generate one
-  scanJoystick();    // watches joystick movements & blinks with food
-
-  if (millis() - lastMoveAt >= static_cast<unsigned long>(snakeSpeed)) {
-    lastMoveAt = millis();
-    calculateSnake();
-    handleGameStates();
-  }
-
-  // uncomment this if you want the current game board to be printed to the serial (slows down the game a bit)
-  // dumpGameBoard();
-}
-
-
-
-
-
 // --------------------------------------------------------------- //
 // -------------------- supporting variables --------------------- //
 // --------------------------------------------------------------- //
@@ -98,13 +72,52 @@ const short left   = 4; // 'left - 2' must be 'right'
 // threshold where movement of the joystick will be accepted
 const int joystickThreshold = 160;
 
-// artificial logarithmity (steepness) of the potentiometer (-1 = linear, 1 = natural, bigger = steeper (recommended 0...1))
-const float logarithmity = 0.4;
-
 // snake body segments storage
 int gameboard[8][8] = {};
 
 
+
+
+// forward declarations (the Arduino IDE generates these automatically,
+// plain C++ compilers and some build tools do not)
+void initialize();
+void calibrateJoystick();
+void generateFood();
+void scanJoystick();
+void calculateSnake();
+void fixEdge();
+void handleGameStates();
+void unrollSnake();
+void dumpGameBoard();
+bool joystickMoved();
+void waitForJoystickRelease();
+void showSnakeMessage();
+void showGameOverMessage();
+void showWinMessage();
+void showScoreMessage(int score);
+
+
+void setup() {
+  Serial.begin(115200);  // set the same baud rate on your Serial Monitor
+  initialize();         // initialize pins & LED matrix
+  calibrateJoystick(); // calibrate the joystick home (do not touch it)
+  showSnakeMessage(); // scrolls the 'snake' message around the matrix
+}
+
+
+void loop() {
+  generateFood();    // if there is no food, generate one
+  scanJoystick();    // watches joystick movements & blinks with food
+
+  if (millis() - lastMoveAt >= static_cast<unsigned long>(snakeSpeed)) {
+    lastMoveAt = millis();
+    calculateSnake();
+    handleGameStates();
+  }
+
+  // uncomment this if you want the current game board to be printed to the serial (slows down the game a bit)
+  // dumpGameBoard();
+}
 
 
 // --------------------------------------------------------------- //
@@ -125,7 +138,8 @@ void generateFood() {
     do {
       food.col = random(8);
       food.row = random(8);
-    } while (gameboard[food.row][food.col] > 0);
+    } while (gameboard[food.row][food.col] > 0
+             || (food.row == snake.row && food.col == snake.col)); // the head is not on the board before the first move
   }
 }
 
@@ -505,75 +519,70 @@ const PROGMEM bool digits[][8][8] = {
 };
 
 
-// scrolls the 'snake' message around the matrix
-void showSnakeMessage() {
-  [&] {
-    for (int d = 0; d < sizeof(snakeMessage[0]) - 7; d++) {
-      for (int col = 0; col < 8; col++) {
-        delay(messageSpeed);
-        for (int row = 0; row < 8; row++) {
-          // this reads the byte from the PROGMEM and displays it on the screen
-          matrix.setLed(0, row, col, pgm_read_byte(&(snakeMessage[row][col + d])));
-        }
-      }
+// true while the joystick is pushed out of its calibrated home position
+bool joystickMoved() {
+  const int y = analogRead(Pin::joystickY);
+  const int x = analogRead(Pin::joystickX);
+  return y < joystickHome.y - joystickThreshold
+      || y > joystickHome.y + joystickThreshold
+      || x < joystickHome.x - joystickThreshold
+      || x > joystickHome.x + joystickThreshold;
+}
 
-      // if the joystick is moved, exit the message
-      if (analogRead(Pin::joystickY) < joystickHome.y - joystickThreshold
-              || analogRead(Pin::joystickY) > joystickHome.y + joystickThreshold
-              || analogRead(Pin::joystickX) < joystickHome.x - joystickThreshold
-              || analogRead(Pin::joystickX) > joystickHome.x + joystickThreshold) {
-        return; // return the lambda function
+
+// blocks until the joystick is back in its home position
+void waitForJoystickRelease() {
+  while (joystickMoved()) {}
+}
+
+
+// scrolls a PROGMEM bitmap (8 rows, W columns) over the matrix,
+// can be skipped by moving the joystick
+template <size_t W>
+void scrollMessage(const bool (&message)[8][W]) {
+  for (size_t d = 0; d + 7 < W; d++) {
+    for (int col = 0; col < 8; col++) {
+      delay(messageSpeed);
+      for (int row = 0; row < 8; row++) {
+        // this reads the byte from the PROGMEM and displays it on the screen
+        matrix.setLed(0, row, col, pgm_read_byte(&(message[row][col + d])));
       }
     }
-  }();
 
+    // if the joystick is moved, exit the message
+    if (joystickMoved()) return;
+  }
+}
+
+
+// scrolls the 'snake' message around the matrix
+void showSnakeMessage() {
+  scrollMessage(snakeMessage);
   matrix.clearDisplay(0);
-
-  // wait for joystick co come back
-  while (analogRead(Pin::joystickY) < joystickHome.y - joystickThreshold
-          || analogRead(Pin::joystickY) > joystickHome.y + joystickThreshold
-          || analogRead(Pin::joystickX) < joystickHome.x - joystickThreshold
-          || analogRead(Pin::joystickX) > joystickHome.x + joystickThreshold) {}
-
+  waitForJoystickRelease();
 }
 
 
 // scrolls the 'game over' message around the matrix
 void showGameOverMessage() {
-  [&] {
-    for (int d = 0; d < sizeof(gameOverMessage[0]) - 7; d++) {
-      for (int col = 0; col < 8; col++) {
-        delay(messageSpeed);
-        for (int row = 0; row < 8; row++) {
-          // this reads the byte from the PROGMEM and displays it on the screen
-          matrix.setLed(0, row, col, pgm_read_byte(&(gameOverMessage[row][col + d])));
-        }
-      }
-
-      // if the joystick is moved, exit the message
-      if (analogRead(Pin::joystickY) < joystickHome.y - joystickThreshold
-              || analogRead(Pin::joystickY) > joystickHome.y + joystickThreshold
-              || analogRead(Pin::joystickX) < joystickHome.x - joystickThreshold
-              || analogRead(Pin::joystickX) > joystickHome.x + joystickThreshold) {
-        return; // return the lambda function
-      }
-    }
-  }();
-
+  scrollMessage(gameOverMessage);
   matrix.clearDisplay(0);
-
-  // wait for joystick co come back
-  while (analogRead(Pin::joystickY) < joystickHome.y - joystickThreshold
-          || analogRead(Pin::joystickY) > joystickHome.y + joystickThreshold
-          || analogRead(Pin::joystickX) < joystickHome.x - joystickThreshold
-          || analogRead(Pin::joystickX) > joystickHome.x + joystickThreshold) {}
-
+  waitForJoystickRelease();
 }
 
 
-// scrolls the 'win' message around the matrix
+// the whole board is filled: flash the full matrix a few times
 void showWinMessage() {
-  // not implemented yet // TODO: implement it
+  for (int i = 0; i < 6 && !joystickMoved(); i++) {
+    for (int row = 0; row < 8; row++) {
+      for (int col = 0; col < 8; col++) {
+        matrix.setLed(0, row, col, i % 2 == 0);
+      }
+    }
+    delay(250);
+  }
+  matrix.clearDisplay(0);
+  waitForJoystickRelease();
 }
 
 
@@ -586,15 +595,15 @@ void showScoreMessage(int score) {
   int first = (score / 10) % 10;
 
   [&] {
-    for (int d = 0; d < sizeof(scoreMessage[0]) + 2 * sizeof(digits[0][0]); d++) {
+    for (int d = 0; d < static_cast<int>(sizeof(scoreMessage[0]) + 2 * sizeof(digits[0][0])); d++) {
       for (int col = 0; col < 8; col++) {
         delay(messageSpeed);
         for (int row = 0; row < 8; row++) {
-          if (d <= sizeof(scoreMessage[0]) - 8) {
+          if (d <= static_cast<int>(sizeof(scoreMessage[0])) - 8) {
             matrix.setLed(0, row, col, pgm_read_byte(&(scoreMessage[row][col + d])));
           }
 
-          int c = col + d - sizeof(scoreMessage[0]) + 6; // move 6 px in front of the previous message
+          int c = col + d - static_cast<int>(sizeof(scoreMessage[0])) + 6; // move 6 px in front of the previous message
 
           // if the score is < 10, shift out the first digit (zero)
           if (score < 10) c += 8;
@@ -611,27 +620,9 @@ void showScoreMessage(int score) {
       }
 
       // if the joystick is moved, exit the message
-      if (analogRead(Pin::joystickY) < joystickHome.y - joystickThreshold
-              || analogRead(Pin::joystickY) > joystickHome.y + joystickThreshold
-              || analogRead(Pin::joystickX) < joystickHome.x - joystickThreshold
-              || analogRead(Pin::joystickX) > joystickHome.x + joystickThreshold) {
-        return; // return the lambda function
-      }
+      if (joystickMoved()) return; // return the lambda function
     }
   }();
 
   matrix.clearDisplay(0);
-
-  //  // wait for joystick co come back
-  //  while (analogRead(Pin::joystickY) < joystickHome.y - joystickThreshold
-  //          || analogRead(Pin::joystickY) > joystickHome.y + joystickThreshold
-  //          || analogRead(Pin::joystickX) < joystickHome.x - joystickThreshold
-  //          || analogRead(Pin::joystickX) > joystickHome.x + joystickThreshold) {}
-
-}
-
-
-// standard map function, but with floats
-float mapf(float x, float in_min, float in_max, float out_min, float out_max) {
-  return (x - in_min) * (out_max - out_min) / (in_max - in_min) + out_min;
 }
