@@ -1,5 +1,6 @@
 #include <Adafruit_GFX.h>
 #include <P3RGB64x32MatrixPanel.h>
+#include "PongLogic.h"
 
 P3RGB64x32MatrixPanel ledmatrix(14, 19, 21, 27, 25, 26, 15, 32, 33, 12, 16, 17, 18);
 
@@ -9,91 +10,81 @@ P3RGB64x32MatrixPanel ledmatrix(14, 19, 21, 27, 25, 26, 15, 32, 33, 12, 16, 17, 
 // pins (the same ones the Spektrum_Visualizer uses for its audio inputs).
 const uint8_t PLAYER1_IN = 34;
 const uint8_t PLAYER2_IN = 39;
-const int CANVAS_WIDTH = 64;
-const int CANVAS_HEIGHT = 32;
-const int GUTTER_WIDTH = 2;
-const int PAD_WIDTH = 2;
-const int PAD_HEIGHT = 8;
-const int BALL_SIZE = 2;
 const int ADC_MAX = 4095;
 const unsigned long FRAME_INTERVAL_MS = 25;
+// true: the right paddle is played by the ESP32, only one pot is needed.
+const bool PLAYER2_AI = false;
+// Text size 1 of Adafruit GFX: 5x7 glyphs on a 6 px grid.
+const int GLYPH_WIDTH = 6;
 
+pong::Ball ball;
 int player1Pad = 0;
 int player2Pad = 0;
-float ballX = CANVAS_WIDTH / 2.0f - BALL_SIZE / 2.0f;
-float ballY = CANVAS_HEIGHT / 2.0f - BALL_SIZE / 2.0f;
-float ballSpeedX = 1.0f;
-float ballSpeedY = 0.45f;
+float player2AiPad = pong::PAD_MAX_Y / 2.0f;
 int player1Score = 0;
 int player2Score = 0;
 unsigned long lastFrameAt = 0;
 
-void resetBall(int direction) {
-  ballX = CANVAS_WIDTH / 2.0f - BALL_SIZE / 2.0f;
-  ballY = CANVAS_HEIGHT / 2.0f - BALL_SIZE / 2.0f;
-  ballSpeedX = direction * 1.0f;
-  ballSpeedY = (millis() & 1) ? 0.45f : -0.45f;
-}
-
 void updatePaddles() {
-  player1Pad = map(analogRead(PLAYER1_IN), 0, ADC_MAX, 0, CANVAS_HEIGHT - PAD_HEIGHT);
-  player2Pad = map(analogRead(PLAYER2_IN), 0, ADC_MAX, 0, CANVAS_HEIGHT - PAD_HEIGHT);
+  player1Pad = pong::paddleFromAdc(analogRead(PLAYER1_IN), ADC_MAX);
+  if (!PLAYER2_AI) {
+    player2Pad = pong::paddleFromAdc(analogRead(PLAYER2_IN), ADC_MAX);
+  }
 }
 
 void updateBall() {
-  ballX += ballSpeedX;
-  ballY += ballSpeedY;
-
-  if (ballY <= 0) {
-    ballY = 0;
-    ballSpeedY = -ballSpeedY;
-  } else if (ballY >= CANVAS_HEIGHT - BALL_SIZE) {
-    ballY = CANVAS_HEIGHT - BALL_SIZE;
-    ballSpeedY = -ballSpeedY;
+  if (PLAYER2_AI) {
+    player2AiPad = pong::aiPaddle(player2AiPad, ball);
+    player2Pad = static_cast<int>(player2AiPad + 0.5f);
   }
 
-  const int leftPadX = GUTTER_WIDTH;
-  const int rightPadX = CANVAS_WIDTH - GUTTER_WIDTH - PAD_WIDTH;
-  if (ballSpeedX < 0 && ballX <= leftPadX + PAD_WIDTH
-      && ballX + BALL_SIZE >= leftPadX
-      && ballY + BALL_SIZE >= player1Pad && ballY <= player1Pad + PAD_HEIGHT) {
-    const float hitOffset = (ballY + BALL_SIZE / 2.0f - (player1Pad + PAD_HEIGHT / 2.0f)) / 4.0f;
-    ballX = leftPadX + PAD_WIDTH;
-    ballSpeedX = -ballSpeedX;
-    ballSpeedY = hitOffset * 1.2f;
-  } else if (ballSpeedX > 0 && ballX + BALL_SIZE >= rightPadX
-             && ballX <= rightPadX + PAD_WIDTH
-             && ballY + BALL_SIZE >= player2Pad && ballY <= player2Pad + PAD_HEIGHT) {
-    const float hitOffset = (ballY + BALL_SIZE / 2.0f - (player2Pad + PAD_HEIGHT / 2.0f)) / 4.0f;
-    ballX = rightPadX - BALL_SIZE;
-    ballSpeedX = -ballSpeedX;
-    ballSpeedY = hitOffset * 1.2f;
-  }
-
-  if (ballX + BALL_SIZE < 0) {
-    player2Score++;
-    Serial.print("PLAYER2SCORE:");
-    Serial.println(player2Score);
-    resetBall(1);
-  } else if (ballX > CANVAS_WIDTH) {
+  const pong::Scorer scorer = pong::step(ball, player1Pad, player2Pad);
+  if (scorer == pong::PLAYER1) {
     player1Score++;
     Serial.print("PLAYER1SCORE:");
     Serial.println(player1Score);
-    resetBall(-1);
+    pong::serve(ball, -1, millis() & 1);
+  } else if (scorer == pong::PLAYER2) {
+    player2Score++;
+    Serial.print("PLAYER2SCORE:");
+    Serial.println(player2Score);
+    pong::serve(ball, 1, millis() & 1);
   }
+}
+
+int digitCount(int value) {
+  int count = 1;
+  while (value >= 10) {
+    value /= 10;
+    count++;
+  }
+  return count;
+}
+
+// Scores left and right of the centre line, dimmed so the ball stays visible
+// when it flies over them.
+void drawScores() {
+  const int centre = pong::CANVAS_WIDTH / 2;
+  ledmatrix.setTextColor(ledmatrix.color444(0, 4, 3));
+  ledmatrix.setCursor(centre - 2 - digitCount(player1Score) * GLYPH_WIDTH, 1);
+  ledmatrix.print(player1Score);
+  ledmatrix.setTextColor(ledmatrix.color444(4, 2, 0));
+  ledmatrix.setCursor(centre + 3, 1);
+  ledmatrix.print(player2Score);
 }
 
 void drawGame() {
   ledmatrix.fillScreen(ledmatrix.color444(0, 0, 0));
-  for (int y = 0; y < CANVAS_HEIGHT; y += 4) {
-    ledmatrix.fillRect(CANVAS_WIDTH / 2, y, 1, 2, ledmatrix.color444(3, 3, 3));
+  for (int y = 0; y < pong::CANVAS_HEIGHT; y += 4) {
+    ledmatrix.fillRect(pong::CANVAS_WIDTH / 2, y, 1, 2, ledmatrix.color444(3, 3, 3));
   }
-  ledmatrix.fillRect(GUTTER_WIDTH, player1Pad, PAD_WIDTH, PAD_HEIGHT,
+  drawScores();
+  ledmatrix.fillRect(pong::LEFT_PAD_X, player1Pad, pong::PAD_WIDTH, pong::PAD_HEIGHT,
                      ledmatrix.color444(0, 15, 10));
-  ledmatrix.fillRect(CANVAS_WIDTH - GUTTER_WIDTH - PAD_WIDTH, player2Pad, PAD_WIDTH, PAD_HEIGHT,
+  ledmatrix.fillRect(pong::RIGHT_PAD_X, player2Pad, pong::PAD_WIDTH, pong::PAD_HEIGHT,
                      ledmatrix.color444(15, 8, 0));
-  ledmatrix.fillRect(static_cast<int>(ballX), static_cast<int>(ballY), BALL_SIZE, BALL_SIZE,
-                     ledmatrix.color444(15, 0, 15));
+  ledmatrix.fillRect(static_cast<int>(ball.x), static_cast<int>(ball.y),
+                     pong::BALL_SIZE, pong::BALL_SIZE, ledmatrix.color444(15, 0, 15));
 }
 
 void setup() {
@@ -102,7 +93,9 @@ void setup() {
   pinMode(PLAYER2_IN, INPUT);
   ledmatrix.begin();
   ledmatrix.setTextSize(1);
+  ledmatrix.setTextWrap(false);
   ledmatrix.fillScreen(ledmatrix.color444(0, 0, 0));
+  pong::serve(ball, 1, false);
   lastFrameAt = millis();
 }
 

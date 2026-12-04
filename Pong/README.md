@@ -4,8 +4,24 @@ Two-player Pong on a 64x32 RGB LED matrix (P3 HUB75 panel), driven by an
 ESP32. Each player turns a potentiometer to move their paddle. The ball
 bounces off a paddle at an angle that depends on where it hits.
 
-Scores are printed on the serial port (115200 baud) as `PLAYER1SCORE:<n>` and
-`PLAYER2SCORE:<n>`, so a PC or a second board can display them.
+The score is shown dimmed at the top of the matrix, left and right of the
+centre line. It is also printed on the serial port (115200 baud) as
+`PLAYER1SCORE:<n>` and `PLAYER2SCORE:<n>`, so a PC or a second board can
+display it.
+
+## Single-player mode
+
+Set `PLAYER2_AI = true` at the top of `Pong.ino` and the ESP32 plays the right
+paddle. It follows the ball with a limited speed (`AI_MAX_STEP` in
+`PongLogic.h`), so steep shots off the paddle edge can beat it. Only the
+player 1 potentiometer is needed then.
+
+## Code layout
+
+- `Pong.ino`: reads the potentiometers, keeps the score, draws the frame.
+- `PongLogic.h`: ball movement, wall/paddle bounces, scoring, paddle mapping
+  and the AI paddle. Plain C++ without Arduino calls, unit-tested on the PC by
+  `tools/host-check/check.sh` (see `tools/host-check/tests/pong_logic_test.cpp`).
 
 ## Hardware
 
