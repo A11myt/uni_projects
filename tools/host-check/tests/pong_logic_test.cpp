@@ -1,0 +1,145 @@
+// Unit tests for Pong/PongLogic.h, run by tools/host-check/check.sh.
+#include "../../../Pong/PongLogic.h"
+#include "test.h"
+
+using namespace pong;
+
+static Ball ballAt(float x, float y, float sx, float sy) {
+  Ball b;
+  b.x = x; b.y = y; b.speedX = sx; b.speedY = sy;
+  return b;
+}
+
+static void testServe() {
+  Ball b = ballAt(0, 0, 0, 0);
+  serve(b, -1, true);
+  CHECK_NEAR(b.x, 31.0f);
+  CHECK_NEAR(b.y, 15.0f);
+  CHECK(b.speedX < 0);
+  CHECK(b.speedY < 0);
+  serve(b, 1, false);
+  CHECK(b.speedX > 0);
+  CHECK(b.speedY > 0);
+}
+
+static void testWallBounce() {
+  Ball b = ballAt(30, 0.2f, 1, -0.5f);
+  CHECK(step(b, 0, 0) == NOBODY);
+  CHECK_NEAR(b.y, 0.0f);
+  CHECK(b.speedY > 0);
+
+  b = ballAt(30, CANVAS_HEIGHT - BALL_SIZE - 0.2f, 1, 0.5f);
+  step(b, 0, 0);
+  CHECK_NEAR(b.y, CANVAS_HEIGHT - BALL_SIZE);
+  CHECK(b.speedY < 0);
+}
+
+static void testLeftPaddleHitInCentre() {
+  // Ball centre at the paddle centre -> flat return.
+  Ball b = ballAt(LEFT_PAD_X + PAD_WIDTH + 0.5f, 11, -1, 0);
+  CHECK(step(b, 8, 0) == NOBODY);
+  CHECK(b.speedX > 0);
+  CHECK_NEAR(b.x, LEFT_PAD_X + PAD_WIDTH);
+  CHECK_NEAR(b.speedY, 0.0f);
+}
+
+static void testRightPaddleEdgeHitIsSteep() {
+  Ball b = ballAt(RIGHT_PAD_X - BALL_SIZE - 0.5f, 1, 1, 0);
+  step(b, 0, 2);  // ball hits the upper edge of the paddle (rows 2..9)
+  CHECK(b.speedX < 0);
+  CHECK_NEAR(b.x, RIGHT_PAD_X - BALL_SIZE);
+  CHECK(b.speedY < -0.5f);  // goes back upwards, steeper than a serve
+
+  b = ballAt(RIGHT_PAD_X - BALL_SIZE - 0.5f, 9, 1, 0);
+  step(b, 0, 2);
+  CHECK(b.speedY > 0);  // lower half -> downwards
+}
+
+static void testMissScores() {
+  // Paddle far away: ball passes the left paddle and leaves the field.
+  Ball b = ballAt(5, 28, -1, 0);
+  Scorer s = NOBODY;
+  for (int i = 0; i < 20 && s == NOBODY; i++) s = step(b, 0, 0);
+  CHECK(s == PLAYER2);
+
+  b = ballAt(55, 28, 1, 0);
+  s = NOBODY;
+  for (int i = 0; i < 20 && s == NOBODY; i++) s = step(b, 0, 0);
+  CHECK(s == PLAYER1);
+}
+
+static void testBallNeverStuckInPaddle() {
+  // A ball that already went past the paddle's front must not be pulled back.
+  Ball b = ballAt(LEFT_PAD_X - BALL_SIZE - 0.5f, 10, -1, 0);
+  step(b, 8, 0);
+  CHECK(b.speedX < 0);
+}
+
+static void testRallyStaysInField() {
+  // Two perfect paddles that follow the ball: nobody may score and the ball
+  // must stay inside the canvas for a long rally.
+  Ball b = ballAt(0, 0, 0, 0);
+  serve(b, 1, true);
+  bool ok = true;
+  for (int i = 0; i < 5000; i++) {
+    int pad = static_cast<int>(b.y + BALL_SIZE / 2.0f - PAD_HEIGHT / 2.0f);
+    if (pad < 0) pad = 0;
+    if (pad > PAD_MAX_Y) pad = PAD_MAX_Y;
+    if (step(b, pad, pad) != NOBODY) ok = false;
+    if (b.y < 0 || b.y > CANVAS_HEIGHT - BALL_SIZE) ok = false;
+  }
+  CHECK(ok);
+}
+
+static void testPaddleFromAdc() {
+  CHECK(paddleFromAdc(0, 4095) == 0);
+  CHECK(paddleFromAdc(4095, 4095) == PAD_MAX_Y);
+  CHECK(paddleFromAdc(-5, 4095) == 0);
+  CHECK(paddleFromAdc(5000, 4095) == PAD_MAX_Y);
+  CHECK(paddleFromAdc(2048, 4095) == PAD_MAX_Y / 2);
+}
+
+static void testAiPaddle() {
+  Ball b = ballAt(30, 28, 1, 0);
+  float pad = 0;
+  pad = aiPaddle(pad, b);
+  CHECK_NEAR(pad, AI_MAX_STEP);  // limited speed
+  for (int i = 0; i < 100; i++) pad = aiPaddle(pad, b);
+  CHECK_NEAR(pad, PAD_MAX_Y);  // clamped at the bottom
+  b.y = 0;
+  for (int i = 0; i < 100; i++) pad = aiPaddle(pad, b);
+  CHECK_NEAR(pad, 0.0f);
+}
+
+static void testAiReturnsSlowBall() {
+  // Single-player check: AI on the right, perfect human on the left.
+  // A flat serve must come back at least once before anyone scores.
+  Ball b = ballAt(0, 0, 0, 0);
+  serve(b, 1, false);
+  float ai = PAD_MAX_Y / 2.0f;
+  int returns = 0;
+  for (int i = 0; i < 2000; i++) {
+    ai = aiPaddle(ai, b);
+    int human = static_cast<int>(b.y + BALL_SIZE / 2.0f - PAD_HEIGHT / 2.0f);
+    if (human < 0) human = 0;
+    if (human > PAD_MAX_Y) human = PAD_MAX_Y;
+    const float before = b.speedX;
+    if (step(b, human, static_cast<int>(ai + 0.5f)) != NOBODY) break;
+    if (before > 0 && b.speedX < 0) returns++;
+  }
+  CHECK(returns >= 1);
+}
+
+int main() {
+  testServe();
+  testWallBounce();
+  testLeftPaddleHitInCentre();
+  testRightPaddleEdgeHitIsSteep();
+  testMissScores();
+  testBallNeverStuckInPaddle();
+  testRallyStaysInField();
+  testPaddleFromAdc();
+  testAiPaddle();
+  testAiReturnsSlowBall();
+  return TEST_RESULT();
+}
