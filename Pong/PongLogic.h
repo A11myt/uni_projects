@@ -81,6 +81,15 @@ inline Scorer step(Ball &ball, int pad1Y, int pad2Y) {
   return NOBODY;
 }
 
+// Match winner for "first to winScore points". Returns NOBODY while the
+// match is still running (or if winScore is not positive: endless game).
+inline Scorer matchWinner(int score1, int score2, int winScore) {
+  if (winScore <= 0) return NOBODY;
+  if (score1 >= winScore && score1 > score2) return PLAYER1;
+  if (score2 >= winScore && score2 > score1) return PLAYER2;
+  return NOBODY;
+}
+
 // Maps a raw ADC reading (0..adcMax) to a paddle's top row.
 inline int paddleFromAdc(int raw, int adcMax) {
   if (raw < 0) raw = 0;

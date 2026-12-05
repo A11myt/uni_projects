@@ -130,6 +130,34 @@ static void testAiReturnsSlowBall() {
   CHECK(returns >= 1);
 }
 
+static void testMatchWinner() {
+  CHECK(matchWinner(0, 0, 7) == NOBODY);
+  CHECK(matchWinner(6, 6, 7) == NOBODY);
+  CHECK(matchWinner(7, 6, 7) == PLAYER1);
+  CHECK(matchWinner(3, 7, 7) == PLAYER2);
+  CHECK(matchWinner(99, 0, 0) == NOBODY);  // 0 = endless game
+  CHECK(matchWinner(5, 5, 5) == NOBODY);   // cannot happen in play, no winner
+}
+
+static void testFullMatchEnds() {
+  // AI against a player that never moves: the AI must win a match to 3 and
+  // the score must never pass the target.
+  Ball b = ballAt(0, 0, 0, 0);
+  serve(b, 1, false);
+  float ai = PAD_MAX_Y / 2.0f;
+  int s1 = 0, s2 = 0;
+  Scorer winner = NOBODY;
+  for (int i = 0; i < 100000 && winner == NOBODY; i++) {
+    ai = aiPaddle(ai, b);
+    const Scorer s = step(b, 0, static_cast<int>(ai + 0.5f));
+    if (s == PLAYER1) { s1++; serve(b, -1, i & 1); }
+    if (s == PLAYER2) { s2++; serve(b, 1, i & 1); }
+    winner = matchWinner(s1, s2, 3);
+  }
+  CHECK(winner == PLAYER2);
+  CHECK(s2 == 3);
+}
+
 int main() {
   testServe();
   testWallBounce();
@@ -141,5 +169,7 @@ int main() {
   testPaddleFromAdc();
   testAiPaddle();
   testAiReturnsSlowBall();
+  testMatchWinner();
+  testFullMatchEnds();
   return TEST_RESULT();
 }

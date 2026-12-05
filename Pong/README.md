@@ -9,6 +9,14 @@ centre line. It is also printed on the serial port (115200 baud) as
 `PLAYER1SCORE:<n>` and `PLAYER2SCORE:<n>`, so a PC or a second board can
 display it.
 
+## Matches
+
+The first player to reach `WIN_SCORE` points (7, at the top of `Pong.ino`)
+wins. The matrix then shows `P1 WINS` / `P2 WINS` (`CPU WINS` in
+single-player mode) with the final score for 4 seconds (`WIN_SCREEN_MS`), and
+a new match starts with the first ball going to the loser. Serial gets
+`WINNER:<1|2>` and `NEWMATCH`. Set `WIN_SCORE = 0` for the old endless game.
+
 ## Single-player mode
 
 Set `PLAYER2_AI = true` at the top of `Pong.ino` and the ESP32 plays the right
@@ -18,9 +26,10 @@ player 1 potentiometer is needed then.
 
 ## Code layout
 
-- `Pong.ino`: reads the potentiometers, keeps the score, draws the frame.
-- `PongLogic.h`: ball movement, wall/paddle bounces, scoring, paddle mapping
-  and the AI paddle. Plain C++ without Arduino calls, unit-tested on the PC by
+- `Pong.ino`: reads the potentiometers, keeps the score, draws the frame and
+  the win screen.
+- `PongLogic.h`: ball movement, wall/paddle bounces, scoring, match winner,
+  paddle mapping and the AI paddle. Plain C++ without Arduino calls, unit-tested on the PC by
   `tools/host-check/check.sh` (see `tools/host-check/tests/pong_logic_test.cpp`).
 
 ## Hardware
