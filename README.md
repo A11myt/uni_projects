@@ -35,11 +35,15 @@ Each project folder has its own README with hardware, wiring and libraries.
 - Includes menu navigation on an LCD display
 - Demonstrates motor control and coordinate-based movement
 
+- Draws pictures from the SD card on straight lines; SVGs can be converted
+  with `tools/svg2plot/svg2plot.py`
+
 ### 4. Pong
 - Two-player Pong on an ESP32 and the same 64x32 RGB LED matrix
 - Each player turns a potentiometer to move a paddle; the score is shown on the
   matrix and sent over serial
 - Optional single-player mode against a simple AI paddle
+- First to 7 points wins, with a win screen and an automatic rematch
 - Focuses on real-time interaction and game state logic
 
 ## Technologies used
@@ -69,8 +73,9 @@ tools/host-check/check.sh
 This compiles every sketch with `g++` against small stub headers (syntax and
 type errors only, no hardware emulation) and then runs the unit tests in
 `tools/host-check/tests/` for the hardware-independent logic (Pong ball
-physics and AI, Snake board and collision rules, spectrum peak hold) with
-AddressSanitizer/UBSan.
+physics, AI and match winner, Snake board and collision rules, spectrum peak
+hold, XY_Plotter line parser and straight-line stepping) with
+AddressSanitizer/UBSan, plus the Python tests of the SVG converter.
 
 ## Goals
 These projects were created to:

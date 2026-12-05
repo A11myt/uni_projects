@@ -28,8 +28,38 @@ left:
 0.10,0.10
 ```
 
-The pen is never lifted; it moves from point to point (diagonally where both
-axes still have to move). Points outside `0..1` are clamped to the edge.
+The pen is never lifted; it moves from point to point on a straight line
+(Bresenham, both motors step interleaved). Points outside `0..1` are clamped to
+the edge.
+
+The reader is tolerant: spaces around the numbers, Windows line endings, empty
+lines and comments starting with `#` are fine. Lines that are not `x,y` are
+skipped (the line number goes to the serial port, 9600 baud, and the LCD shows
+how many lines were invalid) instead of sending the pen into a corner.
+
+### From an SVG
+
+`tools/svg2plot/svg2plot.py` (Python 3, no extra packages) turns the outlines
+of an SVG into such a file, scaled to fit the drawing area without distortion:
+
+```sh
+python3 tools/svg2plot/svg2plot.py drawing.svg -o DRAWING.TXT
+```
+
+It understands paths (lines and Bézier curves; arcs become straight lines),
+lines, polylines, polygons, rectangles, circles and ellipses. Transforms are
+ignored. Since there is no pen lift, all shapes are joined into one stroke, so
+draw the SVG as a single line where possible. `--area 1189x820` must match
+`width`/`height` in the sketch if you changed them. An example is in
+`tools/svg2plot/examples/` (`house.svg` -> `HOUSE.TXT`).
+
+## Code layout
+
+- `XY_Plotter.ino`: menu, joystick, SD card and stepper control.
+- `PlotterLogic.h`: picture-line parser, mapping from image coordinates to
+  steps and the straight-line stepper. Plain C++ without Arduino calls,
+  unit-tested on the PC by `tools/host-check/check.sh`
+  (`tools/host-check/tests/plotter_logic_test.cpp`).
 
 ## Hardware
 

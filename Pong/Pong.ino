@@ -14,6 +14,10 @@ const int ADC_MAX = 4095;
 const unsigned long FRAME_INTERVAL_MS = 25;
 // true: the right paddle is played by the ESP32, only one pot is needed.
 const bool PLAYER2_AI = false;
+// First to this many points wins the match; 0 plays forever.
+const int WIN_SCORE = 7;
+// How long the winner is shown before a new match starts.
+const unsigned long WIN_SCREEN_MS = 4000;
 // Text size 1 of Adafruit GFX: 5x7 glyphs on a 6 px grid.
 const int GLYPH_WIDTH = 6;
 
@@ -24,6 +28,12 @@ float player2AiPad = pong::PAD_MAX_Y / 2.0f;
 int player1Score = 0;
 int player2Score = 0;
 unsigned long lastFrameAt = 0;
+pong::Scorer matchWinner = pong::NOBODY;
+unsigned long matchWonAt = 0;
+
+// Forward declarations (the Arduino IDE generates them, plain g++ does not).
+void drawWinner();
+void startMatch(int serveDirection);
 
 void updatePaddles() {
   player1Pad = pong::paddleFromAdc(analogRead(PLAYER1_IN), ADC_MAX);
@@ -50,6 +60,25 @@ void updateBall() {
     Serial.println(player2Score);
     pong::serve(ball, 1, millis() & 1);
   }
+
+  if (scorer != pong::NOBODY) {
+    matchWinner = pong::matchWinner(player1Score, player2Score, WIN_SCORE);
+    if (matchWinner != pong::NOBODY) {
+      matchWonAt = millis();
+      Serial.print("WINNER:");
+      Serial.println(matchWinner == pong::PLAYER1 ? 1 : 2);
+    }
+  }
+}
+
+// Resets the score. serveDirection: +1 sends the first ball to player 2,
+// -1 to player 1 (the caller sends it to the loser of the last match).
+void startMatch(int serveDirection) {
+  player1Score = 0;
+  player2Score = 0;
+  matchWinner = pong::NOBODY;
+  pong::serve(ball, serveDirection, millis() & 1);
+  Serial.println("NEWMATCH");
 }
 
 int digitCount(int value) {
@@ -87,6 +116,30 @@ void drawGame() {
                      pong::BALL_SIZE, pong::BALL_SIZE, ledmatrix.color444(15, 0, 15));
 }
 
+void printCentred(const char *text, int y) {
+  const int width = static_cast<int>(strlen(text)) * GLYPH_WIDTH - 1;
+  ledmatrix.setCursor((pong::CANVAS_WIDTH - width) / 2, y);
+  ledmatrix.print(text);
+}
+
+// "P1 WINS" / "P2 WINS" (or "CPU WINS") in the winner's colour and the final
+// score below it.
+void drawWinner() {
+  ledmatrix.fillScreen(ledmatrix.color444(0, 0, 0));
+  const bool player1Won = matchWinner == pong::PLAYER1;
+  ledmatrix.setTextColor(player1Won ? ledmatrix.color444(0, 15, 10)
+                                    : ledmatrix.color444(15, 8, 0));
+  if (player1Won) {
+    printCentred("P1 WINS", 6);
+  } else {
+    printCentred(PLAYER2_AI ? "CPU WINS" : "P2 WINS", 6);
+  }
+  char score[12];
+  snprintf(score, sizeof(score), "%d:%d", player1Score, player2Score);
+  ledmatrix.setTextColor(ledmatrix.color444(4, 4, 4));
+  printCentred(score, 18);
+}
+
 void setup() {
   Serial.begin(115200);
   pinMode(PLAYER1_IN, INPUT);
@@ -105,6 +158,13 @@ void loop() {
   if (now - lastFrameAt < FRAME_INTERVAL_MS) return;
 
   lastFrameAt = now;
+  if (matchWinner != pong::NOBODY) {
+    drawWinner();
+    if (now - matchWonAt >= WIN_SCREEN_MS) {
+      startMatch(matchWinner == pong::PLAYER1 ? 1 : -1);
+    }
+    return;
+  }
   updateBall();
   drawGame();
 }

@@ -3,7 +3,8 @@
 # Compiles each <Folder>/<Folder>.ino with g++ against tools/host-check/stubs.
 # Catches syntax/type errors and undeclared identifiers; it does NOT run the
 # real AVR/ESP32 toolchain - the CI template docs/ci/compile.yml does that.
-# Afterwards it builds and runs the host unit tests in tools/host-check/tests.
+# Afterwards it builds and runs the host unit tests in tools/host-check/tests
+# and the Python tests of tools/svg2plot.
 set -euo pipefail
 shopt -s nullglob
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -39,4 +40,16 @@ for test in "$root"/tools/host-check/tests/*_test.cpp; do
     status=1
   fi
 done
+
+# Tests for the SVG -> XY_Plotter converter (Python stdlib only).
+if command -v python3 >/dev/null; then
+  if python3 -I "$root/tools/svg2plot/test_svg2plot.py" >"$out/svg2plot.log" 2>&1; then
+    echo "ok    test:svg2plot"
+  else
+    echo "FAIL  test:svg2plot"; sed 's/^/      /' "$out/svg2plot.log" | head -40
+    status=1
+  fi
+else
+  echo "skip  test:svg2plot (no python3)"
+fi
 exit $status
