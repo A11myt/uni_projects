@@ -20,9 +20,20 @@ a new match starts with the first ball going to the loser. Serial gets
 ## Single-player mode
 
 Set `PLAYER2_AI = true` at the top of `Pong.ino` and the ESP32 plays the right
-paddle. It follows the ball with a limited speed (`AI_MAX_STEP` in
-`PongLogic.h`), so steep shots off the paddle edge can beat it. Only the
-player 1 potentiometer is needed then.
+paddle. It follows the ball with a limited speed, so steep shots off the
+paddle edge can beat it. Only the player 1 potentiometer is needed then.
+
+`AI_LEVEL` picks the difficulty:
+
+| Level | Max. paddle speed | Beaten by |
+|---|---|---|
+| `pong::AI_EASY` | 0.5 px/frame | most angled returns |
+| `pong::AI_NORMAL` (default) | 0.8 px/frame | hits clearly off the paddle centre |
+| `pong::AI_HARD` | 1.1 px/frame | only hits close to the paddle edge |
+
+The speeds are `AI_STEP_EASY/NORMAL/HARD` in `PongLogic.h`. A simulation in
+`tools/host-check/tests/pong_logic_test.cpp` checks that the levels really
+get harder and that hard can still be beaten.
 
 ## Code layout
 

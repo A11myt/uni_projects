@@ -14,6 +14,8 @@ const int ADC_MAX = 4095;
 const unsigned long FRAME_INTERVAL_MS = 25;
 // true: the right paddle is played by the ESP32, only one pot is needed.
 const bool PLAYER2_AI = false;
+// Difficulty of the AI paddle: pong::AI_EASY, pong::AI_NORMAL or pong::AI_HARD.
+const pong::AiLevel AI_LEVEL = pong::AI_NORMAL;
 // First to this many points wins the match; 0 plays forever.
 const int WIN_SCORE = 7;
 // How long the winner is shown before a new match starts.
@@ -44,7 +46,7 @@ void updatePaddles() {
 
 void updateBall() {
   if (PLAYER2_AI) {
-    player2AiPad = pong::aiPaddle(player2AiPad, ball);
+    player2AiPad = pong::aiPaddle(player2AiPad, ball, pong::aiStepFor(AI_LEVEL));
     player2Pad = static_cast<int>(player2AiPad + 0.5f);
   }
 
