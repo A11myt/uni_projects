@@ -1,9 +1,11 @@
 
 /* Stereo spectrum visualizer for an ESP32, spectrum shield, and 64x32 matrix.
-   Adjust DISPLAY_INPUT_MAX to tune bar height for the shield's output level.
+   With AUTO_GAIN the bar height adapts to the loudness of the music; without
+   it, DISPLAY_INPUT_MAX is the fixed level that fills a bar.
    A white peak marker sits on top of each bar and slowly falls back. */
 #include <Adafruit_GFX.h>
 #include <P3RGB64x32MatrixPanel.h>
+#include "AutoGain.h"
 #include "PeakHold.h"
 
 P3RGB64x32MatrixPanel ledmatrix(14, 19, 21, 27, 25, 26, 15, 32, 33, 12, 16, 17, 18);
@@ -18,11 +20,15 @@ const uint16_t DISPLAY_INPUT_MAX = 3000;
 const uint16_t FRAME_INTERVAL_MS = 25;
 const uint8_t BAR_WIDTH = 3;
 const bool SHOW_PEAKS = true;
+// true: full scale follows the loudest band (see AutoGain.h),
+// false: fixed full scale DISPLAY_INPUT_MAX.
+const bool AUTO_GAIN = true;
 
 uint16_t rightLevels[7];
 uint16_t leftLevels[7];
 PeakHold rightPeaks[7];
 PeakHold leftPeaks[7];
+AutoGain gain;
 unsigned long lastFrameAt = 0;
 
 void readFrequencies() {
@@ -43,9 +49,19 @@ void readFrequencies() {
   }
 }
 
+void updateGain() {
+  if (!AUTO_GAIN) return;
+  uint16_t frameMax = 0;
+  for (uint8_t band = 0; band < 7; band++) {
+    if (leftLevels[band] > frameMax) frameMax = leftLevels[band];
+    if (rightLevels[band] > frameMax) frameMax = rightLevels[band];
+  }
+  updateAutoGain(gain, frameMax);
+}
+
 uint8_t barHeight(uint16_t level) {
-  const long scaled = map(level, 0, DISPLAY_INPUT_MAX, 0, MATRIX_HEIGHT);
-  return static_cast<uint8_t>(constrain(scaled, 0, MATRIX_HEIGHT));
+  const uint16_t fullScale = AUTO_GAIN ? gain.fullScale : DISPLAY_INPUT_MAX;
+  return levelToHeight(level, fullScale, MATRIX_HEIGHT);
 }
 
 void drawBar(uint8_t x, uint8_t height, PeakHold &peak, uint16_t color) {
@@ -87,6 +103,7 @@ void setup() {
   pinMode(LEFT_CHANNEL_PIN, INPUT);
   digitalWrite(STROBE_PIN, HIGH);
   digitalWrite(RESET_PIN, LOW);
+  resetAutoGain(gain);
 }
 
 void loop() {
@@ -97,5 +114,6 @@ void loop() {
 
   lastFrameAt = now;
   readFrequencies();
+  updateGain();
   drawSpectrum();
 }

@@ -13,9 +13,23 @@ const int PAD_HEIGHT = 8;
 const int BALL_SIZE = 2;
 const float SERVE_SPEED_X = 1.0f;
 const float SERVE_SPEED_Y = 0.45f;
-// Fastest an AI paddle moves per frame (pixels). Below the ball's top
-// vertical speed, so the AI can be beaten with steep shots.
-const float AI_MAX_STEP = 0.8f;
+// Fastest an AI paddle moves per frame (pixels), per difficulty. Easy and
+// normal are below the ball's top vertical speed, so steep shots beat them;
+// hard is only beaten by the steepest edge hits.
+const float AI_STEP_EASY = 0.5f;
+const float AI_STEP_NORMAL = 0.8f;
+const float AI_STEP_HARD = 1.1f;
+const float AI_MAX_STEP = AI_STEP_NORMAL;  // default difficulty
+
+enum AiLevel { AI_EASY = 0, AI_NORMAL = 1, AI_HARD = 2 };
+
+inline float aiStepFor(AiLevel level) {
+  switch (level) {
+    case AI_EASY: return AI_STEP_EASY;
+    case AI_HARD: return AI_STEP_HARD;
+    default: return AI_STEP_NORMAL;
+  }
+}
 
 const int LEFT_PAD_X = GUTTER_WIDTH;
 const int RIGHT_PAD_X = CANVAS_WIDTH - GUTTER_WIDTH - PAD_WIDTH;
@@ -97,13 +111,14 @@ inline int paddleFromAdc(int raw, int adcMax) {
   return static_cast<int>(static_cast<long>(raw) * PAD_MAX_Y / adcMax);
 }
 
-// Computer paddle: follows the ball's centre with a limited speed. padY is
-// a float so slow movements accumulate; returns the new position.
-inline float aiPaddle(float padY, const Ball &ball) {
+// Computer paddle: follows the ball's centre with at most maxStep pixels per
+// frame (see aiStepFor). padY is a float so slow movements accumulate;
+// returns the new position.
+inline float aiPaddle(float padY, const Ball &ball, float maxStep = AI_MAX_STEP) {
   const float target = ball.y + BALL_SIZE / 2.0f - PAD_HEIGHT / 2.0f;
   float delta = target - padY;
-  if (delta > AI_MAX_STEP) delta = AI_MAX_STEP;
-  if (delta < -AI_MAX_STEP) delta = -AI_MAX_STEP;
+  if (delta > maxStep) delta = maxStep;
+  if (delta < -maxStep) delta = -maxStep;
   padY += delta;
   if (padY < 0) padY = 0;
   if (padY > PAD_MAX_Y) padY = PAD_MAX_Y;

@@ -5,7 +5,9 @@ the left and right channels into 7 frequency bands each. The ESP32 reads the
 bands about 40 times per second and draws them as bars on a 64x32 RGB matrix
 (left channel cyan, right channel orange). A white peak marker sits on top
 of each bar, holds for half a second and then falls back slowly
-(`Spektrum_Visualizer/PeakHold.h`, unit-tested on the PC).
+(`Spektrum_Visualizer/PeakHold.h`, unit-tested on the PC). Auto-gain scales
+the bars to the current loudness, so quiet and loud music both fill the matrix
+(`Spektrum_Visualizer/AutoGain.h`, also unit-tested).
 
 ## Hardware
 
@@ -28,8 +30,15 @@ of each bar, holds for half a second and then falls back slowly
 
 ## Tuning
 
-`DISPLAY_INPUT_MAX` is the ADC value that fills a bar to the top. Lower it if
-the bars stay small, raise it if they are always at full height.
+`AUTO_GAIN = true` (default): the loudest band of each frame sets the full
+scale. It rises at once when the music gets louder and decays slowly
+(about half in 2 s, `AUTO_GAIN_DECAY_SHIFT`) when it gets quieter.
+`AUTO_GAIN_MIN` in `AutoGain.h` is the smallest full scale, so silence and ADC
+noise stay low; raise it if the bars flicker without music.
+
+`AUTO_GAIN = false`: `DISPLAY_INPUT_MAX` is the fixed ADC value that fills a
+bar to the top. Lower it if the bars stay small, raise it if they are always
+at full height.
 
 `SHOW_PEAKS` switches the peak markers off. `PEAK_HOLD_FRAMES` and
 `PEAK_FALL_FRAMES` in `PeakHold.h` set how long a peak stays and how fast it
