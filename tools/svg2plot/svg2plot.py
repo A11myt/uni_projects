@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""Convert an SVG drawing into a picture file for the XY_Plotter.
+
+The plotter reads plain text, one point per line, ``x,y`` normalised to 0..1
+with the origin at the top left (see XY_Plotter/README.md). This script reads
+the outlines of an SVG and writes them in that format, scaled to fit the
+plotter's drawing area without distorting the aspect ratio.
+
+Supported: <path> (M L H V Z C S Q T, absolute and relative; curves are
+flattened, arcs A are replaced by a straight line), <line>, <polyline>,
+<polygon>, <rect>, <circle>, <ellipse>. Transforms are ignored (a warning is
+printed). The plotter has no pen lift yet, so all shapes are joined into one
+continuous stroke in document order.
+
+Usage:
+    svg2plot.py drawing.svg -o DRAWING.TXT
+"""
+import argparse
+import math
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+# Drawing area of XY_Plotter.ino in steps (width x height).
+DEFAULT_AREA = (1189, 820)
+CURVE_SEGMENTS = 16
+CIRCLE_SEGMENTS = 48
+
+_NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+_TOKEN = re.compile(r"([MmLlHhVvZzCcSsQqTtAa])|(" + _NUMBER + ")")
+
+
+def warn(message):
+    print("svg2plot: " + message, file=sys.stderr)
+
+
+def _tokens(d):
+    for command, number in _TOKEN.findall(d):
+        yield command if command else float(number)
+
+
+def _cubic(p0, p1, p2, p3):
+    out = []
+    for i in range(1, CURVE_SEGMENTS + 1):
+        t = i / CURVE_SEGMENTS
+        u = 1 - t
+        out.append((
+            u ** 3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t ** 3 * p3[0],
+            u ** 3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t ** 3 * p3[1],
+        ))
+    return out
+
+
+def _quadratic(p0, p1, p2):
+    out = []
+    for i in range(1, CURVE_SEGMENTS + 1):
+        t = i / CURVE_SEGMENTS
+        u = 1 - t
+        out.append((
+            u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0],
+            u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1],
+        ))
+    return out
+
+
+def path_points(d):
+    """Return the points of an SVG path 'd' attribute as one list."""
+    tokens = list(_tokens(d))
+    points = []
+    pos = (0.0, 0.0)
+    start = (0.0, 0.0)
+    last_control = None  # for S/T
+    command = None
+    i = 0
+    arc_warned = False
+
+    def take(n):
+        nonlocal i
+        values = tokens[i:i + n]
+        if len(values) < n or any(isinstance(v, str) for v in values):
+            raise ValueError("bad path data near token %d" % i)
+        i += n
+        return values
+
+    while i < len(tokens):
+        if isinstance(tokens[i], str):
+            command = tokens[i]
+            i += 1
+            if command in "Zz":
+                points.append(start)
+                pos = start
+                last_control = None
+                continue
+        elif command is None:
+            raise ValueError("path data must start with a command")
+        rel = command.islower()
+        c = command.upper()
+        ox, oy = pos if rel else (0.0, 0.0)
+        if c == "M":
+            x, y = take(2)
+            pos = start = (ox + x, oy + y)
+            points.append(pos)
+            command = "l" if rel else "L"  # extra pairs after M are lines
+            last_control = None
+        elif c == "L":
+            x, y = take(2)
+            pos = (ox + x, oy + y)
+            points.append(pos)
+            last_control = None
+        elif c == "H":
+            (x,) = take(1)
+            pos = ((pos[0] if rel else 0.0) + x, pos[1])
+            points.append(pos)
+            last_control = None
+        elif c == "V":
+            (y,) = take(1)
+            pos = (pos[0], (pos[1] if rel else 0.0) + y)
+            points.append(pos)
+            last_control = None
+        elif c == "C":
+            x1, y1, x2, y2, x, y = take(6)
+            p1, p2, end = (ox + x1, oy + y1), (ox + x2, oy + y2), (ox + x, oy + y)
+            points.extend(_cubic(pos, p1, p2, end))
+            last_control, pos = ("C", p2), end
+        elif c == "S":
+            x2, y2, x, y = take(4)
+            if last_control and last_control[0] == "C":
+                p1 = (2 * pos[0] - last_control[1][0], 2 * pos[1] - last_control[1][1])
+            else:
+                p1 = pos
+            p2, end = (ox + x2, oy + y2), (ox + x, oy + y)
+            points.extend(_cubic(pos, p1, p2, end))
+            last_control, pos = ("C", p2), end
+        elif c == "Q":
+            x1, y1, x, y = take(4)
+            p1, end = (ox + x1, oy + y1), (ox + x, oy + y)
+            points.extend(_quadratic(pos, p1, end))
+            last_control, pos = ("Q", p1), end
+        elif c == "T":
+            x, y = take(2)
+            if last_control and last_control[0] == "Q":
+                p1 = (2 * pos[0] - last_control[1][0], 2 * pos[1] - last_control[1][1])
+            else:
+                p1 = pos
+            end = (ox + x, oy + y)
+            points.extend(_quadratic(pos, p1, end))
+            last_control, pos = ("Q", p1), end
+        elif c == "A":
+            values = take(7)
+            if not arc_warned:
+                warn("arc commands (A) are drawn as straight lines")
+                arc_warned = True
+            pos = (ox + values[5], oy + values[6])
+            points.append(pos)
+            last_control = None
+        else:
+            raise ValueError("unsupported path command " + command)
+    return points
+
+
+def _ellipse(cx, cy, rx, ry):
+    return [(cx + rx * math.cos(2 * math.pi * k / CIRCLE_SEGMENTS),
+             cy + ry * math.sin(2 * math.pi * k / CIRCLE_SEGMENTS))
+            for k in range(CIRCLE_SEGMENTS + 1)]
+
+
+def _num(element, name, default=0.0):
+    value = element.get(name)
+    if value is None:
+        return default
+    match = re.match(_NUMBER, value.strip())
+    return float(match.group(0)) if match else default
+
+
+def _pairs(text):
+    numbers = [float(n) for n in re.findall(_NUMBER, text or "")]
+    return list(zip(numbers[0::2], numbers[1::2]))
+
+
+def svg_points(root):
+    """All points of all supported shapes in document order."""
+    points = []
+    transform_warned = False
+    for element in root.iter():
+        tag = element.tag.rsplit("}", 1)[-1]
+        if element.get("transform") and not transform_warned:
+            warn("transform attributes are ignored")
+            transform_warned = True
+        if tag == "path":
+            points.extend(path_points(element.get("d", "")))
+        elif tag == "line":
+            points.append((_num(element, "x1"), _num(element, "y1")))
+            points.append((_num(element, "x2"), _num(element, "y2")))
+        elif tag in ("polyline", "polygon"):
+            pts = _pairs(element.get("points"))
+            if tag == "polygon" and pts:
+                pts.append(pts[0])
+            points.extend(pts)
+        elif tag == "rect":
+            x, y = _num(element, "x"), _num(element, "y")
+            w, h = _num(element, "width"), _num(element, "height")
+            points.extend([(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)])
+        elif tag == "circle":
+            r = _num(element, "r")
+            points.extend(_ellipse(_num(element, "cx"), _num(element, "cy"), r, r))
+        elif tag == "ellipse":
+            points.extend(_ellipse(_num(element, "cx"), _num(element, "cy"),
+                                   _num(element, "rx"), _num(element, "ry")))
+    return points
+
+
+def normalise(points, area=DEFAULT_AREA, margin=0.05):
+    """Scale points into 0..1 so they fit the plotter area undistorted.
+
+    x and y are normalised separately by the plotter (x * width steps,
+    y * height steps), so the uniform scale is computed in steps.
+    """
+    if not points:
+        return []
+    min_x = min(p[0] for p in points)
+    max_x = max(p[0] for p in points)
+    min_y = min(p[1] for p in points)
+    max_y = max(p[1] for p in points)
+    width, height = area
+    usable_w, usable_h = width * (1 - 2 * margin), height * (1 - 2 * margin)
+    span_x, span_y = max_x - min_x, max_y - min_y
+    scales = []
+    if span_x > 0:
+        scales.append(usable_w / span_x)
+    if span_y > 0:
+        scales.append(usable_h / span_y)
+    scale = min(scales) if scales else 0.0
+    # Centre the drawing in the area.
+    offset_x = (width - span_x * scale) / 2
+    offset_y = (height - span_y * scale) / 2
+    out = []
+    for x, y in points:
+        point = (((x - min_x) * scale + offset_x) / width,
+                 ((y - min_y) * scale + offset_y) / height)
+        if not out or point != out[-1]:
+            out.append(point)
+    return out
+
+
+def to_text(points, source=""):
+    lines = ["# XY_Plotter picture" + (" from " + source if source else ""),
+             "# x,y normalised to 0..1, origin top left"]
+    lines += ["%.4f,%.4f" % p for p in points]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("svg", help="input SVG file")
+    parser.add_argument("-o", "--output", help="output file (default: stdout)")
+    parser.add_argument("--area", default="%dx%d" % DEFAULT_AREA,
+                        help="plotter drawing area in steps, WIDTHxHEIGHT (default %(default)s)")
+    parser.add_argument("--margin", type=float, default=0.05,
+                        help="empty border as a fraction of the area (default %(default)s)")
+    args = parser.parse_args(argv)
+
+    try:
+        width, height = (int(v) for v in args.area.lower().split("x"))
+    except ValueError:
+        parser.error("--area must look like 1189x820")
+    if not 0 <= args.margin < 0.5:
+        parser.error("--margin must be between 0 and 0.5")
+
+    try:
+        root = ET.parse(args.svg).getroot()
+        points = normalise(svg_points(root), (width, height), args.margin)
+    except (ET.ParseError, ValueError, OSError) as error:
+        warn(str(error))
+        return 1
+    if not points:
+        warn("no drawable shapes found")
+        return 1
+
+    text = to_text(points, args.svg.rsplit("/", 1)[-1])
+    if args.output:
+        with open(args.output, "w", newline="\n") as handle:
+            handle.write(text)
+        warn("%d points written to %s" % (len(points), args.output))
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
