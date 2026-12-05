@@ -2,6 +2,7 @@
 #include <SD.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
+#include "PlotterLogic.h"
 
 LiquidCrystal_I2C lcd(0x27, 20, 4);
 
@@ -15,8 +16,6 @@ const int height = 820;   // Zeichenbereich in Schritten (Y)
 const int width = 1189;   // Zeichenbereich in Schritten (X)
 int xPos = 0;
 int yPos = 0;
-int newX = 0;
-int newY = 0;
 
 //stepper setup
 const int stepPinY = 6;
@@ -344,22 +343,34 @@ void drawPic(const String &fileName) //Oeffnet die Textdatei und malt Inhalt anh
   File dataFile = SD.open(fileName);
   if (dataFile) {
     Serial.println(F("file is available"));
+    int lineNumber = 0;
+    int skipped = 0;
 
-    //lese bis zum Ende der Datei aus
+    //lese die Datei Zeile fuer Zeile ("x,y"); Leer-, Kommentar- und
+    //kaputte Zeilen werden uebersprungen statt den Stift in eine Ecke zu fahren
     while (dataFile.available()) {
-      //lese bis zum naechsten Komma
-      String x = dataFile.readStringUntil(',');
-      //lese bis zum naechsten Zeilenumbruch
-      String y = dataFile.readStringUntil('\n');
-
-      //mache aus den Strings double Werte
-      const double dx = x.toDouble();
-      const double dy = 1 - y.toDouble();
-      newX = dx * width;
-      newY = dy * height;
-      moveTo(newX, newY);
+      const String line = dataFile.readStringUntil('\n');
+      lineNumber++;
+      float x = 0;
+      float y = 0;
+      if (!plotter::parsePoint(line.c_str(), x, y)) {
+        if (!plotter::isBlankOrComment(line.c_str())) {
+          skipped++;
+          Serial.print(F("skipping line "));
+          Serial.println(lineNumber);
+        }
+        continue;
+      }
+      const plotter::Point target = plotter::toPlotter(x, y, width, height);
+      moveTo(target.x, target.y);
     }
     dataFile.close();
+    if (skipped > 0) {
+      lcd.setCursor(0, 1);
+      lcd.print(skipped);
+      lcd.print(F(" Zeilen ungueltig"));
+      delay(2000); // sonst ueberschreibt das Dateimenue die Meldung sofort
+    }
   }
   else {
     Serial.print(F("error opening "));
@@ -368,19 +379,22 @@ void drawPic(const String &fileName) //Oeffnet die Textdatei und malt Inhalt anh
   goHome();
 }
 
-// Faehrt (diagonal, solange beide Achsen noch nicht am Ziel sind) zu x/y.
-// Ziele ausserhalb des Zeichenbereichs werden auf den Rand begrenzt, sonst
-// wuerden die Schleifen nie enden.
+// Faehrt auf einer Geraden (Bresenham, siehe PlotterLogic.h) zu x/y.
+// Ziele ausserhalb des Zeichenbereichs werden auf den Rand begrenzt.
 void moveTo(int x, int y)
 {
   x = constrain(x, 0, width);
   y = constrain(y, 0, height);
-  while (xPos != x || yPos != y)
+  plotter::LineStepper line;
+  plotter::beginLine(line, xPos, yPos, x, y);
+  int stepX = 0;
+  int stepY = 0;
+  while (plotter::nextStep(line, stepX, stepY))
   {
-    if (xPos < x) right(1);
-    else if (xPos > x) left(1);
-    if (yPos < y) up(1);
-    else if (yPos > y) down(1);
+    if (stepX > 0) right(1);
+    else if (stepX < 0) left(1);
+    if (stepY > 0) up(1);
+    else if (stepY < 0) down(1);
   }
 }
 
