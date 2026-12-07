@@ -4,6 +4,8 @@ class File {
  public:
   operator bool() const { return false; }
   int available() { return 0; }
+  unsigned long size() { return 0; }
+  unsigned long position() { return 0; }
   String readStringUntil(char) { return String(); }
   void close() {}
   bool isDirectory() { return false; }

@@ -27,9 +27,11 @@ const int enaPin = 7;
 const int Speed = 2;      // halbe Schrittperiode in ms fuer Joystick-Modi und Rahmen
 
 // Schrittzeiten fuer Bilder (halbe Periode in Mikrosekunden, siehe Ramp in
-// PlotterLogic.h). Zeichnen: konstant wie bisher (2 ms). Leerfahrten mit
-// gehobenem Stift beschleunigen in RAMP_STEPS Schritten auf TRAVEL_CRUISE_US.
-// Verliert der Motor Schritte, TRAVEL_CRUISE_US erhoehen.
+// PlotterLogic.h): {Start, Reisegeschwindigkeit, Rampenlaenge in Schritten}.
+// Zeichnen: konstant wie bisher (2 ms). Leerfahrten mit gehobenem Stift
+// beschleunigen in 100 Schritten auf 1 ms. Verliert der Motor dabei
+// Schritte, den mittleren Wert von TRAVEL_RAMP erhoehen.
+// tools/preview/plot_preview.cpp nutzt dieselben Werte (gleich halten).
 const plotter::Ramp DRAW_RAMP = {2000, 2000, 0};
 const plotter::Ramp TRAVEL_RAMP = {2000, 1000, 100};
 
@@ -42,6 +44,12 @@ const int PEN_DOWN_ANGLE = 30;   // Winkel, bei dem der Stift aufliegt
 const int PEN_SETTLE_MS = 250;   // Wartezeit, bis der Servo seine Position erreicht hat
 Servo penServo;
 bool penIsDown = false;
+
+// Abbruch beim Zeichnen eines Bildes: moveTo() fragt alle ABORT_CHECK_STEPS
+// Schritte den Button ab, solange abortEnabled gesetzt ist.
+const int ABORT_CHECK_STEPS = 64;
+bool abortEnabled = false;
+bool abortRequested = false;
 
 // Joystick-Schwellen (analogRead 0..1023)
 const int JOY_UP = 1000;
@@ -66,6 +74,7 @@ void down(int steps);
 void waitForButtonRelease();
 void penUp();
 void penDown();
+void showProgress(int percent);
 
 void setup()
 {
@@ -376,12 +385,24 @@ void drawPic(const String &fileName) //Oeffnet die Textdatei und malt Inhalt anh
     int skipped = 0;
     plotter::PenPlanner plan;
     plotter::beginPicture(plan);
+    const unsigned long fileSize = dataFile.size();
+    int shownPercent = -1;
+    abortRequested = false;
+    abortEnabled = true;
+    lcd.setCursor(0, 3);
+    lcd.print(F("Button: Abbruch"));
 
     //lese die Datei Zeile fuer Zeile ("x,y" oder "up"); Leer-, Kommentar- und
     //kaputte Zeilen werden uebersprungen statt den Stift in eine Ecke zu fahren
-    while (dataFile.available()) {
+    while (dataFile.available() && !abortRequested) {
       const String line = dataFile.readStringUntil('\n');
       lineNumber++;
+      // Fortschritt nur bei Aenderung schreiben, das LCD ist langsam.
+      const int percent = plotter::progressPercent(dataFile.position(), fileSize);
+      if (percent != shownPercent) {
+        showProgress(percent);
+        shownPercent = percent;
+      }
       float x = 0;
       float y = 0;
       const plotter::LineKind kind = plotter::parseLine(line.c_str(), x, y);
@@ -401,18 +422,28 @@ void drawPic(const String &fileName) //Oeffnet die Textdatei und malt Inhalt anh
       if (plotter::nextPoint(plan) == plotter::MOVE_TRAVEL) {
         penUp();
         moveTo(target.x, target.y);
-        penDown();
+        if (!abortRequested) penDown();
       } else {
         moveTo(target.x, target.y);
       }
     }
     dataFile.close();
+    abortEnabled = false;
+    lcd.setCursor(0, 3);
+    if (abortRequested) {
+      lcd.print(F("Abgebrochen        "));
+      Serial.println(F("aborted"));
+      waitForButtonRelease();
+    } else {
+      showProgress(100);
+      lcd.print(F("Fertig             "));
+    }
     if (skipped > 0) {
       lcd.setCursor(0, 1);
       lcd.print(skipped);
       lcd.print(F(" Zeilen ungueltig"));
-      delay(2000); // sonst ueberschreibt das Dateimenue die Meldung sofort
     }
+    delay(2000); // sonst ueberschreibt das Dateimenue die Meldung sofort
   }
   else {
     Serial.print(F("error opening "));
@@ -438,9 +469,22 @@ void moveTo(int x, int y)
   long index = 0;
   while (plotter::nextStep(line, stepX, stepY))
   {
+    if (abortEnabled && index % ABORT_CHECK_STEPS == 0 && analogRead(A2) == 0) {
+      abortRequested = true;
+      return; // der Aufrufer hebt den Stift und faehrt nach Hause
+    }
     stepMotors(stepX, stepY, plotter::rampDelayUs(ramp, index, total));
     index++;
   }
+}
+
+// Fortschrittsbalken in Zeile 3 des LCD, z. B. "#########------  63%".
+void showProgress(int percent)
+{
+  char bar[21];
+  plotter::progressBar(bar, 15, percent);
+  lcd.setCursor(0, 2);
+  lcd.print(bar);
 }
 
 // Ein Schritt je Achse (-1, 0, +1), beide STEP-Pins gleichzeitig.

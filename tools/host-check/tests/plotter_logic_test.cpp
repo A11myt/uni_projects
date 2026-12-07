@@ -206,6 +206,28 @@ static void testRamp() {
   CHECK(rampDelayUs(noSteps, 0, 10) == 800);
 }
 
+static void testProgress() {
+  CHECK(progressPercent(0, 1000) == 0);
+  CHECK(progressPercent(999, 1000) == 99);
+  CHECK(progressPercent(1000, 1000) == 100);
+  CHECK(progressPercent(5000, 1000) == 100);
+  CHECK(progressPercent(0, 0) == 100);
+  CHECK(progressPercent(3000000000UL, 4000000000UL) == 75);  // no overflow on 32 bit
+
+  char bar[32];
+  progressBar(bar, 15, 0);
+  CHECK(std::string(bar) == "---------------   0%");
+  progressBar(bar, 15, 7);
+  CHECK(std::string(bar) == "#--------------   7%");
+  progressBar(bar, 15, 63);
+  CHECK(std::string(bar) == "#########------  63%");
+  progressBar(bar, 15, 100);
+  CHECK(std::string(bar) == "############### 100%");
+  CHECK(std::string(bar).size() == 20);  // fills one 20x4 LCD row
+  progressBar(bar, 15, 250);
+  CHECK(std::string(bar) == "############### 100%");
+}
+
 int main() {
   testParsePointValid();
   testParsePointRejects();
@@ -216,5 +238,6 @@ int main() {
   testPenPlanner();
   testLineSteps();
   testRamp();
+  testProgress();
   return TEST_RESULT();
 }

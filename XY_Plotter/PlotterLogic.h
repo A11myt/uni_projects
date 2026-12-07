@@ -218,4 +218,30 @@ inline unsigned int rampDelayUs(const Ramp &ramp, long index, long total) {
   return ramp.startUs - static_cast<unsigned int>(span * static_cast<unsigned long>(k) / ramp.rampSteps);
 }
 
+// Fortschritt in Prozent (0..100), z. B. aus Dateiposition und -groesse.
+inline int progressPercent(unsigned long done, unsigned long total) {
+  if (total == 0) return 100;
+  if (done >= total) return 100;
+  // done * 100 wuerde bei sehr grossen Dateien 32 Bit (AVR) ueberlaufen.
+  if (total > 40000000UL) return static_cast<int>(done / (total / 100UL));
+  return static_cast<int>(done * 100UL / total);
+}
+
+// Schreibt einen Fortschrittsbalken fuer das LCD nach out, z. B.
+// "##########------ 63%" (width Zeichen Balken, dann " NNN%"), mit '\0'
+// abgeschlossen. out muss mindestens width + 6 Zeichen fassen.
+inline void progressBar(char *out, int width, int percent) {
+  if (percent < 0) percent = 0;
+  if (percent > 100) percent = 100;
+  const int filled = percent * width / 100;
+  int i = 0;
+  for (; i < width; i++) out[i] = i < filled ? '#' : '-';
+  out[i++] = ' ';
+  out[i++] = percent >= 100 ? '1' : ' ';
+  out[i++] = percent >= 10 ? static_cast<char>('0' + (percent / 10) % 10) : ' ';
+  out[i++] = static_cast<char>('0' + percent % 10);
+  out[i++] = '%';
+  out[i] = '\0';
+}
+
 }  // namespace plotter

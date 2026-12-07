@@ -11,7 +11,7 @@ menu.
 | Zufälliges Raster | Not implemented yet |
 | Freies Malen | Draw freely with the joystick. Press the button to finish; the pen returns to the origin. |
 | Joystick Analyse | Draws a coordinate cross with tick marks, then the pen follows the joystick position. Press the button to finish. |
-| Bild | Lists the `.TXT` files on the SD card. Pick one and press the button to draw it. "Zurueck" returns to the main menu. |
+| Bild | Lists the `.TXT` files on the SD card. Pick one and press the button to draw it. "Zurueck" returns to the main menu. While drawing, the LCD shows a progress bar; pressing the button aborts (the pen is lifted and returns home). |
 
 Joystick up/down moves the cursor, the joystick button selects.
 
