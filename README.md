@@ -20,6 +20,7 @@ Each project folder has its own README with hardware, wiring and libraries.
 - Reads audio signals from a spectrum analyzer module
 - Displays the signal on a 64x32 RGB LED matrix
 - Peak-hold markers on top of the bars
+- Auto-gain: the bars adapt to the loudness of the music
 - Demonstrates analog input processing and real-time visualization
 
 ### 2. Snake
@@ -42,7 +43,7 @@ Each project folder has its own README with hardware, wiring and libraries.
 - Two-player Pong on an ESP32 and the same 64x32 RGB LED matrix
 - Each player turns a potentiometer to move a paddle; the score is shown on the
   matrix and sent over serial
-- Optional single-player mode against a simple AI paddle
+- Optional single-player mode against an AI paddle (easy / normal / hard)
 - First to 7 points wins, with a win screen and an automatic rematch
 - Focuses on real-time interaction and game state logic
 
@@ -74,7 +75,7 @@ This compiles every sketch with `g++` against small stub headers (syntax and
 type errors only, no hardware emulation) and then runs the unit tests in
 `tools/host-check/tests/` for the hardware-independent logic (Pong ball
 physics, AI and match winner, Snake board and collision rules, spectrum peak
-hold, XY_Plotter line parser and straight-line stepping) with
+hold and auto-gain, XY_Plotter line parser and straight-line stepping) with
 AddressSanitizer/UBSan, plus the Python tests of the SVG converter.
 
 ## Goals

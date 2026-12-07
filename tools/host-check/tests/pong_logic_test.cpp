@@ -158,6 +158,51 @@ static void testFullMatchEnds() {
   CHECK(s2 == 3);
 }
 
+// Simulates `frames` frames of AI (right) against a bot that never misses and
+// hits the ball `edgeOffset` pixels off its paddle centre, alternating above
+// and below (steeper returns the larger the offset). Returns the points the
+// AI conceded.
+static int aiConcededAgainstEdgeShots(AiLevel level, int edgeOffset, int frames) {
+  Ball b = ballAt(0, 0, 0, 0);
+  serve(b, 1, false);
+  float ai = PAD_MAX_Y / 2.0f;
+  int conceded = 0, hits = 0;
+  for (int i = 0; i < frames; i++) {
+    ai = aiPaddle(ai, b, aiStepFor(level));
+    const int sign = (hits % 2) ? 1 : -1;
+    int human = static_cast<int>(b.y + BALL_SIZE / 2.0f - PAD_HEIGHT / 2.0f) + sign * edgeOffset;
+    if (human < 0) human = 0;
+    if (human > PAD_MAX_Y) human = PAD_MAX_Y;
+    const float before = b.speedX;
+    const Scorer s = step(b, human, static_cast<int>(ai + 0.5f));
+    if (before < 0 && b.speedX > 0) hits++;
+    if (s == PLAYER1) { conceded++; serve(b, -1, i & 1); }
+    if (s == PLAYER2) serve(b, 1, i & 1);
+  }
+  return conceded;
+}
+
+static void testAiLevels() {
+  CHECK_NEAR(aiStepFor(AI_EASY), AI_STEP_EASY);
+  CHECK_NEAR(aiStepFor(AI_NORMAL), AI_MAX_STEP);
+  CHECK_NEAR(aiStepFor(AI_HARD), AI_STEP_HARD);
+  CHECK(AI_STEP_EASY < AI_STEP_NORMAL && AI_STEP_NORMAL < AI_STEP_HARD);
+
+  // Explicit step limit is honoured.
+  Ball b = ballAt(30, 28, 1, 0);
+  CHECK_NEAR(aiPaddle(0, b, AI_STEP_HARD), AI_STEP_HARD);
+
+  // Balancing: the same moderately steep shots beat easy most often, hard never.
+  const int easy = aiConcededAgainstEdgeShots(AI_EASY, 3, 100000);
+  const int normal = aiConcededAgainstEdgeShots(AI_NORMAL, 3, 100000);
+  const int hard = aiConcededAgainstEdgeShots(AI_HARD, 3, 100000);
+  CHECK(easy > normal);
+  CHECK(normal > hard);
+  CHECK(hard == 0);
+  // Hard must still be beatable with shots near the paddle edge.
+  CHECK(aiConcededAgainstEdgeShots(AI_HARD, 4, 100000) > 0);
+}
+
 int main() {
   testServe();
   testWallBounce();
@@ -169,6 +214,7 @@ int main() {
   testPaddleFromAdc();
   testAiPaddle();
   testAiReturnsSlowBall();
+  testAiLevels();
   testMatchWinner();
   testFullMatchEnds();
   return TEST_RESULT();
