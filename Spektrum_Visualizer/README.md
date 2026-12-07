@@ -9,6 +9,13 @@ of each bar, holds for half a second and then falls back slowly
 the bars to the current loudness, so quiet and loud music both fill the matrix
 (`Spektrum_Visualizer/AutoGain.h`, also unit-tested).
 
+| `COLOR_MODE = BAR_COLOR_CHANNEL` | `COLOR_MODE = BAR_COLOR_LEVEL` |
+|---|---|
+| ![per-channel colours](../docs/images/spectrum-channel.png) | ![VU-meter gradient](../docs/images/spectrum-level.png) |
+
+*Simulated frames, not photos: rendered on the PC from the sketch's logic
+headers with synthetic audio (`tools/preview/render.sh`).*
+
 ## Hardware
 
 - ESP32 dev board

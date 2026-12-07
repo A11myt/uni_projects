@@ -41,6 +41,18 @@ for test in "$root"/tools/host-check/tests/*_test.cpp; do
   fi
 done
 
+# The preview renderer (tools/preview) uses the same logic headers; make sure
+# it still builds and produces a valid image.
+if g++ -std=gnu++17 -Wall -Wextra -Werror "$root/tools/preview/spectrum_preview.cpp" \
+      -o "$out/spectrum_preview" 2>"$out/preview.log" \
+    && "$out/spectrum_preview" level >"$out/preview.ppm" \
+    && head -c 2 "$out/preview.ppm" | grep -q P6; then
+  echo "ok    preview:spectrum"
+else
+  echo "FAIL  preview:spectrum"; sed 's/^/      /' "$out/preview.log" | head -40
+  status=1
+fi
+
 # Tests for the SVG -> XY_Plotter converter (Python stdlib only).
 if command -v python3 >/dev/null; then
   if python3 -I "$root/tools/svg2plot/test_svg2plot.py" >"$out/svg2plot.log" 2>&1; then

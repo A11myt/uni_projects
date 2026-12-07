@@ -79,6 +79,9 @@ physics, AI and match winner, Snake board and collision rules, spectrum peak
 hold, auto-gain and bar colours, XY_Plotter line parser and straight-line stepping) with
 AddressSanitizer/UBSan, plus the Python tests of the SVG converter.
 
+`tools/preview/render.sh` renders simulated matrix frames (synthetic input,
+same logic headers as the sketches) into `docs/images/` for the READMEs.
+
 ## Goals
 These projects were created to:
 - learn microcontroller programming
