@@ -9,7 +9,7 @@ This is a portfolio/learning repo, not a product. Ideas, roughly by value:
 
 ## Next
 
-- **XY_Plotter (in progress, PR #7):** stroke order optimisation in `svg2plot.py`, PC preview of picture files, acceleration ramp for the steppers, progress display and abort while drawing. Implement or drop "Zufälliges Raster".
+- **XY_Plotter (in progress, PR #7):** PC preview of picture files, acceleration ramp for the steppers, progress display and abort while drawing. Implement or drop "Zufälliges Raster".
 - **Pong:** a button to toggle 1/2 players and the AI level at runtime and to restart a match (needs a free pin, hardware decision).
 
 ## Later
@@ -19,7 +19,7 @@ This is a portfolio/learning repo, not a product. Ideas, roughly by value:
 
 ## Done
 
-- XY_Plotter: pen lift (servo on D9, `up` lines in picture files, `PenPlanner` in `PlotterLogic.h` with host tests); `svg2plot.py` emits one stroke per shape/subpath (`--single-stroke` for the old behaviour).
+- XY_Plotter: pen lift (servo on D9, `up` lines in picture files, `PenPlanner` in `PlotterLogic.h` with host tests); `svg2plot.py` emits one stroke per shape/subpath (`--single-stroke` for the old behaviour) and orders them for short pen-up travel.
 - Simulated Spektrum preview images in the README (`tools/preview/`), built by `check.sh`.
 - Spektrum Visualizer: VU-meter colour mode (`COLOR_MODE = BAR_COLOR_LEVEL`, `BarColors.h`, host tests).
 - Spektrum Visualizer: auto-gain (`AutoGain.h`, host tests), fixed `DISPLAY_INPUT_MAX` still selectable.

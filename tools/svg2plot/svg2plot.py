@@ -14,6 +14,10 @@ stroke; strokes are separated by a line ``up`` so the plotter lifts the pen
 between them. With --single-stroke everything is joined into one continuous
 stroke for plotters without a pen lift.
 
+The strokes are reordered to keep the pen-up travel short (nearest stroke
+next, open strokes may be drawn backwards, closed outlines may start at any of
+their points); --keep-order keeps the document order.
+
 Usage:
     svg2plot.py drawing.svg -o DRAWING.TXT
 """
@@ -275,6 +279,63 @@ def normalise(points, area=DEFAULT_AREA, margin=0.05):
     return strokes[0] if strokes else []
 
 
+# Home position of the plotter in normalised image coordinates (bottom left).
+HOME = (0.0, 1.0)
+
+
+def _distance(a, b, area):
+    """Distance in motor steps; the plotter moves both axes at once, so a
+    move takes as long as its longer axis (Chebyshev distance)."""
+    return max(abs(a[0] - b[0]) * area[0], abs(a[1] - b[1]) * area[1])
+
+
+def path_lengths(strokes, area=DEFAULT_AREA, start=HOME):
+    """(draw, travel) length in steps, starting and ending at start."""
+    draw = travel = 0.0
+    pos = start
+    for stroke in strokes:
+        travel += _distance(pos, stroke[0], area)
+        for a, b in zip(stroke, stroke[1:]):
+            draw += _distance(a, b, area)
+        pos = stroke[-1]
+    travel += _distance(pos, start, area)
+    return draw, travel
+
+
+def order_strokes(strokes, area=DEFAULT_AREA, start=HOME):
+    """Greedy nearest-neighbour order to shorten pen-up travel.
+
+    From the current pen position the next stroke is the one with the
+    nearest entry point. Open strokes can be entered at either end (they are
+    then reversed); closed strokes (first == last point) at any point (they
+    are rotated). Not optimal, but simple and usually far better than the
+    document order.
+    """
+    remaining = list(strokes)
+    ordered = []
+    pos = start
+    while remaining:
+        best = None  # (distance, index, stroke as it will be drawn)
+        for index, stroke in enumerate(remaining):
+            closed = len(stroke) > 2 and stroke[0] == stroke[-1]
+            if closed:
+                ring = stroke[:-1]
+                for k, point in enumerate(ring):
+                    d = _distance(pos, point, area)
+                    if best is None or d < best[0]:
+                        best = (d, index, ring[k:] + ring[:k] + [point])
+            else:
+                for candidate in (stroke, stroke[::-1]):
+                    d = _distance(pos, candidate[0], area)
+                    if best is None or d < best[0]:
+                        best = (d, index, candidate)
+        _, index, chosen = best
+        ordered.append(chosen)
+        pos = chosen[-1]
+        del remaining[index]
+    return ordered
+
+
 def join_strokes(strokes):
     """One continuous stroke (for plotters without pen lift)."""
     joined = []
@@ -305,6 +366,8 @@ def main(argv=None):
                         help="empty border as a fraction of the area (default %(default)s)")
     parser.add_argument("--single-stroke", action="store_true",
                         help="join all shapes into one stroke (plotter without pen lift)")
+    parser.add_argument("--keep-order", action="store_true",
+                        help="draw the strokes in document order (no travel optimisation)")
     args = parser.parse_args(argv)
 
     try:
@@ -323,6 +386,11 @@ def main(argv=None):
     if not strokes:
         warn("no drawable shapes found")
         return 1
+    area = (width, height)
+    before = path_lengths(strokes, area)[1]
+    if not args.keep_order:
+        strokes = order_strokes(strokes, area)
+    draw, travel = path_lengths(strokes, area)
     if args.single_stroke:
         strokes = join_strokes(strokes)
 
@@ -332,6 +400,8 @@ def main(argv=None):
             handle.write(text)
         warn("%d points in %d strokes written to %s"
              % (sum(len(s) for s in strokes), len(strokes), args.output))
+        warn("drawing %d steps, pen-up travel %d steps (document order: %d)"
+             % (round(draw), round(travel), round(before)))
     else:
         sys.stdout.write(text)
     return 0

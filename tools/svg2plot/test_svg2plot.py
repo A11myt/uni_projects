@@ -108,6 +108,37 @@ class NormaliseTest(unittest.TestCase):
         self.assertEqual(svg2plot.normalise([(3, 3)], area=(10, 10)), [(0.5, 0.5)])
 
 
+class OrderTest(unittest.TestCase):
+    AREA = (100, 100)
+
+    def test_nearest_stroke_first_and_reversed(self):
+        far = [(0.8, 0.1), (0.4, 0.5)]
+        near = [(0.3, 0.9), (0.1, 0.9)]  # its end is nearest to home (0, 1)
+        ordered = svg2plot.order_strokes([far, near], self.AREA)
+        self.assertEqual(ordered, [[(0.1, 0.9), (0.3, 0.9)], [(0.4, 0.5), (0.8, 0.1)]])
+
+    def test_closed_stroke_is_rotated_and_stays_closed(self):
+        square = [(0.6, 0.5), (0.6, 0.9), (0.2, 0.9), (0.2, 0.5), (0.6, 0.5)]
+        (ordered,) = svg2plot.order_strokes([square], self.AREA)
+        self.assertEqual(ordered[0], (0.2, 0.9))
+        self.assertEqual(ordered[-1], ordered[0])
+        self.assertEqual(len(ordered), len(square))
+        self.assertEqual(set(ordered), set(square))
+
+    def test_travel_never_gets_longer_on_a_grid(self):
+        # Short dashes in a scrambled order: the optimiser must not lose a
+        # stroke and should cut the travel a lot.
+        dashes = [[(x / 10, y / 10), (x / 10 + 0.05, y / 10)]
+                  for y in range(1, 9) for x in range(1, 9)]
+        scrambled = dashes[::7] + [d for i, d in enumerate(dashes) if i % 7]
+        ordered = svg2plot.order_strokes(scrambled, self.AREA)
+        self.assertEqual(sorted(map(sorted, ordered)), sorted(map(sorted, scrambled)))
+        draw_before, travel_before = svg2plot.path_lengths(scrambled, self.AREA)
+        draw_after, travel_after = svg2plot.path_lengths(ordered, self.AREA)
+        self.assertAlmostEqual(draw_before, draw_after)
+        self.assertLess(travel_after, travel_before / 2)
+
+
 def run_cli(svg_text, *extra):
     """Runs main() on an SVG string, returns the non-comment output lines."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -129,19 +160,27 @@ def run_cli(svg_text, *extra):
 
 
 TWO_SHAPES = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
-              '<rect x="10" y="10" width="30" height="30"/>'
-              '<line x1="60" y1="90" x2="90" y2="90"/></svg>')
+              '<rect x="60" y="10" width="30" height="30"/>'
+              '<line x1="40" y1="90" x2="10" y2="90"/></svg>')
 
 
 class CliTest(unittest.TestCase):
     def test_strokes_are_separated_by_up(self):
-        lines = run_cli(TWO_SHAPES)
+        lines = run_cli(TWO_SHAPES, "--keep-order")
         self.assertEqual(lines.count("up"), 1)
         self.assertEqual(len(lines), 5 + 1 + 2)
         self.assertEqual(lines[5], "up")
         for line in lines:
             if line != "up":
                 self.assertRegex(line, FIRMWARE_LINE)
+
+    def test_keep_order(self):
+        # The line (bottom left) is nearer to home than the rect, so it is
+        # drawn first and from its left end, unless --keep-order is given.
+        lines = run_cli(TWO_SHAPES)
+        self.assertEqual(lines[2], "up")
+        self.assertLess(lines[0], lines[1])
+        self.assertEqual(run_cli(TWO_SHAPES, "--keep-order")[5], "up")
 
     def test_single_stroke_has_no_up(self):
         lines = run_cli(TWO_SHAPES, "--single-stroke")

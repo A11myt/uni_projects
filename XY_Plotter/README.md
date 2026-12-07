@@ -59,9 +59,16 @@ lines, polylines, polygons, rectangles, circles and ellipses. Transforms are
 ignored. Every shape and every subpath becomes its own stroke, with an `up`
 line in between. For a plotter without pen lift (`HAS_PEN_SERVO = false`) add
 `--single-stroke`: all shapes are then joined into one line, so draw the SVG as
-a single line where possible. `--area 1189x820` must match
-`width`/`height` in the sketch if you changed them. An example is in
-`tools/svg2plot/examples/` (`house.svg` -> `HOUSE.TXT`).
+a single line where possible.
+
+The strokes are reordered so that the pen-up travel stays short: the nearest
+stroke comes next, open strokes may be drawn backwards and closed outlines may
+start at any of their points. The converter prints the drawing and travel
+length in steps (for the house example the travel drops from 1845 to 1332
+steps). `--keep-order` keeps the SVG's order.
+
+`--area 1189x820` must match `width`/`height` in the sketch if you changed
+them. An example is in `tools/svg2plot/examples/` (`house.svg` -> `HOUSE.TXT`).
 
 ## Code layout
 
