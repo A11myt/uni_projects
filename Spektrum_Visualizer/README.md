@@ -9,6 +9,13 @@ of each bar, holds for half a second and then falls back slowly
 the bars to the current loudness, so quiet and loud music both fill the matrix
 (`Spektrum_Visualizer/AutoGain.h`, also unit-tested).
 
+| `COLOR_MODE = BAR_COLOR_CHANNEL` | `COLOR_MODE = BAR_COLOR_LEVEL` |
+|---|---|
+| ![per-channel colours](../docs/images/spectrum-channel.png) | ![VU-meter gradient](../docs/images/spectrum-level.png) |
+
+*Simulated frames, not photos: rendered on the PC from the sketch's logic
+headers with synthetic audio (`tools/preview/render.sh`).*
+
 ## Hardware
 
 - ESP32 dev board
@@ -39,6 +46,11 @@ noise stay low; raise it if the bars flicker without music.
 `AUTO_GAIN = false`: `DISPLAY_INPUT_MAX` is the fixed ADC value that fills a
 bar to the top. Lower it if the bars stay small, raise it if they are always
 at full height.
+
+`COLOR_MODE` picks the bar colours: `BAR_COLOR_CHANNEL` (default, left cyan,
+right orange) or `BAR_COLOR_LEVEL`, a VU-meter gradient from green at the
+bottom over yellow to red at the top for both channels
+(`Spektrum_Visualizer/BarColors.h`, unit-tested).
 
 `SHOW_PEAKS` switches the peak markers off. `PEAK_HOLD_FRAMES` and
 `PEAK_FALL_FRAMES` in `PeakHold.h` set how long a peak stays and how fast it

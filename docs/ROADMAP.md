@@ -12,14 +12,16 @@ This is a portfolio/learning repo, not a product. Ideas, roughly by value:
 - **XY_Plotter:** pen lift (servo) so pictures can have separate strokes. File format idea: a line `up` / `down` (or an empty line = pen up), parsed in `PlotterLogic.h`; `svg2plot.py` would then emit one stroke per subpath. Needs a servo pin (hardware decision). Implement or drop "Zufälliges Raster".
 - **XY_Plotter:** acceleration ramp for the steppers (currently a fixed 2 ms half-period), would allow faster drawing without lost steps.
 - **Pong:** a button to toggle 1/2 players and the AI level at runtime and to restart a match (needs a free pin, hardware decision).
-- **Spektrum Visualizer:** colour gradient per bar height (green/yellow/red) as an alternative colour mode.
 
 ## Later
 
+- Simulated preview images for Pong and Snake as well (same approach as `tools/preview/spectrum_preview.cpp`), possibly as animated GIFs.
 - Wokwi simulation configs (`diagram.json`) so the projects can be tried in the browser.
 
 ## Done
 
+- Simulated Spektrum preview images in the README (`tools/preview/`), built by `check.sh`.
+- Spektrum Visualizer: VU-meter colour mode (`COLOR_MODE = BAR_COLOR_LEVEL`, `BarColors.h`, host tests).
 - Spektrum Visualizer: auto-gain (`AutoGain.h`, host tests), fixed `DISPLAY_INPUT_MAX` still selectable.
 - Pong: AI difficulty levels easy/normal/hard with a balancing simulation in the host tests.
 - XY_Plotter: straight lines (Bresenham) instead of "diagonal, then straight"; tolerant picture reader (blank lines, comments, CRLF; broken lines skipped); logic in `PlotterLogic.h` with host unit tests.
