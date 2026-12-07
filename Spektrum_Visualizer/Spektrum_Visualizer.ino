@@ -2,10 +2,12 @@
 /* Stereo spectrum visualizer for an ESP32, spectrum shield, and 64x32 matrix.
    With AUTO_GAIN the bar height adapts to the loudness of the music; without
    it, DISPLAY_INPUT_MAX is the fixed level that fills a bar.
-   A white peak marker sits on top of each bar and slowly falls back. */
+   A white peak marker sits on top of each bar and slowly falls back.
+   COLOR_MODE picks one colour per channel or a green/yellow/red VU gradient. */
 #include <Adafruit_GFX.h>
 #include <P3RGB64x32MatrixPanel.h>
 #include "AutoGain.h"
+#include "BarColors.h"
 #include "PeakHold.h"
 
 P3RGB64x32MatrixPanel ledmatrix(14, 19, 21, 27, 25, 26, 15, 32, 33, 12, 16, 17, 18);
@@ -23,6 +25,9 @@ const bool SHOW_PEAKS = true;
 // true: full scale follows the loudest band (see AutoGain.h),
 // false: fixed full scale DISPLAY_INPUT_MAX.
 const bool AUTO_GAIN = true;
+// BAR_COLOR_CHANNEL: left cyan, right orange.
+// BAR_COLOR_LEVEL: green -> yellow -> red by height, like a VU meter.
+const BarColorMode COLOR_MODE = BAR_COLOR_CHANNEL;
 
 uint16_t rightLevels[7];
 uint16_t leftLevels[7];
@@ -64,9 +69,19 @@ uint8_t barHeight(uint16_t level) {
   return levelToHeight(level, fullScale, MATRIX_HEIGHT);
 }
 
-void drawBar(uint8_t x, uint8_t height, PeakHold &peak, uint16_t color) {
+uint16_t toColor(Rgb4 c) { return ledmatrix.color444(c.r, c.g, c.b); }
+
+void drawBar(uint8_t x, uint8_t height, PeakHold &peak, bool rightChannel) {
   if (height > 0) {
-    ledmatrix.fillRect(x, MATRIX_HEIGHT - height, BAR_WIDTH, height, color);
+    if (COLOR_MODE == BAR_COLOR_CHANNEL) {
+      const Rgb4 c = barRowColor(COLOR_MODE, rightChannel, 0, MATRIX_HEIGHT);
+      ledmatrix.fillRect(x, MATRIX_HEIGHT - height, BAR_WIDTH, height, toColor(c));
+    } else {
+      for (uint8_t row = 0; row < height; row++) {
+        const Rgb4 c = barRowColor(COLOR_MODE, rightChannel, row, MATRIX_HEIGHT);
+        ledmatrix.drawFastHLine(x, MATRIX_HEIGHT - 1 - row, BAR_WIDTH, toColor(c));
+      }
+    }
   }
   if (!SHOW_PEAKS) return;
   updatePeak(peak, height);
@@ -87,8 +102,8 @@ void drawSpectrum() {
     const uint8_t leftX = 4 + band * 8;
     const uint8_t rightX = leftX + 4;
 
-    drawBar(leftX, leftHeight, leftPeaks[band], ledmatrix.color444(0, 12, 15));
-    drawBar(rightX, rightHeight, rightPeaks[band], ledmatrix.color444(15, 7, 0));
+    drawBar(leftX, leftHeight, leftPeaks[band], false);
+    drawBar(rightX, rightHeight, rightPeaks[band], true);
   }
 }
 

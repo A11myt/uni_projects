@@ -40,6 +40,11 @@ noise stay low; raise it if the bars flicker without music.
 bar to the top. Lower it if the bars stay small, raise it if they are always
 at full height.
 
+`COLOR_MODE` picks the bar colours: `BAR_COLOR_CHANNEL` (default, left cyan,
+right orange) or `BAR_COLOR_LEVEL`, a VU-meter gradient from green at the
+bottom over yellow to red at the top for both channels
+(`Spektrum_Visualizer/BarColors.h`, unit-tested).
+
 `SHOW_PEAKS` switches the peak markers off. `PEAK_HOLD_FRAMES` and
 `PEAK_FALL_FRAMES` in `PeakHold.h` set how long a peak stays and how fast it
 falls (in frames of 25 ms).
