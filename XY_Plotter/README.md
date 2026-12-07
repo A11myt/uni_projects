@@ -18,24 +18,32 @@ Joystick up/down moves the cursor, the joystick button selects.
 ## Picture files
 
 Plain text, one point per line, `x,y` normalised to `0..1`, origin at the top
-left:
+left. A line `up` ends the current stroke: the pen is lifted, travels to the
+next point and is lowered again. A picture with a square and a line below it:
 
 ```text
+# square
 0.10,0.10
 0.90,0.10
-0.90,0.90
-0.10,0.90
+0.90,0.70
+0.10,0.70
 0.10,0.10
+up
+# separate line
+0.10,0.90
+0.90,0.90
 ```
 
-The pen is never lifted; it moves from point to point on a straight line
-(Bresenham, both motors step interleaved). Points outside `0..1` are clamped to
-the edge.
+Within a stroke the pen moves from point to point on a straight line
+(Bresenham, both motors step interleaved). The pen is always lifted for the
+travel to the first point and back home at the end, so files without `up` are
+one continuous stroke as before. Points outside `0..1` are clamped to the edge.
 
 The reader is tolerant: spaces around the numbers, Windows line endings, empty
-lines and comments starting with `#` are fine. Lines that are not `x,y` are
-skipped (the line number goes to the serial port, 9600 baud, and the LCD shows
-how many lines were invalid) instead of sending the pen into a corner.
+lines and comments starting with `#` are fine, `up` is case-insensitive.
+Lines that are neither `x,y` nor `up` are skipped (the line number goes to the
+serial port, 9600 baud, and the LCD shows how many lines were invalid) instead
+of sending the pen into a corner.
 
 ### From an SVG
 
@@ -68,6 +76,7 @@ draw the SVG as a single line where possible. `--area 1189x820` must match
 - 20x4 LCD with I2C backpack (address `0x27`)
 - Analog joystick with push button
 - SD card module (SPI)
+- Hobby servo (for example SG90) that lifts the pen
 
 ## Wiring
 
@@ -81,12 +90,26 @@ draw the SVG as a single line where possible. `--area 1189x820` must match
 | SD module | CS | D10 |
 | SD module | MOSI / MISO / SCK | D11 / D12 / D13 |
 | LCD | SDA / SCL | A4 / A5 |
+| Pen servo | signal | D9 |
 
 The drawing area is `width = 1189` x `height = 820` steps. Change these if your
 mechanics differ. The pen must be at the bottom-left corner when the board
 starts, since there are no end stops.
 
+### Pen lift
+
+The servo is set to `PEN_UP_ANGLE` (90°) at start-up and to `PEN_DOWN_ANGLE`
+(30°) for drawing; both are constants at the top of the sketch, together with
+`PEN_SETTLE_MS` (wait time after each move). Adjust the angles to your
+mechanics. Without a servo, set `HAS_PEN_SERVO = false`: the pen then stays on
+the paper and also draws the travel moves between strokes. Power the servo
+from 5 V with enough current (not from a weak USB port), otherwise the Uno may
+reset when it moves.
+
+Free draw, joystick analysis and the start-up frame draw with the pen down;
+every return to the origin lifts it.
+
 ## Libraries
 
 - LiquidCrystal I2C
-- SD (bundled with the Arduino IDE)
+- SD and Servo (both bundled with the Arduino IDE)

@@ -2,6 +2,7 @@
 #include "../../../XY_Plotter/PlotterLogic.h"
 #include "test.h"
 #include <cstdlib>
+#include <string>
 
 using namespace plotter;
 
@@ -110,11 +111,69 @@ static void testLines() {
   checkLine(1189, 0, 0, 820);
 }
 
+static void testParseLine() {
+  float x = 0, y = 0;
+  CHECK(parseLine("0.25,0.75", x, y) == LINE_POINT);
+  CHECK_NEAR(x, 0.25f);
+  CHECK_NEAR(y, 0.75f);
+  CHECK(parseLine("up", x, y) == LINE_PEN_UP);
+  CHECK(parseLine("  UP\r", x, y) == LINE_PEN_UP);
+  CHECK(parseLine("Up # next stroke", x, y) == LINE_PEN_UP);
+  CHECK(parseLine("", x, y) == LINE_SKIP);
+  CHECK(parseLine("# only a comment", x, y) == LINE_SKIP);
+  CHECK(parseLine("upx", x, y) == LINE_INVALID);
+  CHECK(parseLine("u", x, y) == LINE_INVALID);
+  CHECK(parseLine("up 0.1,0.2", x, y) == LINE_INVALID);
+  CHECK(parseLine("down", x, y) == LINE_INVALID);
+  CHECK(parseLine("0.5", x, y) == LINE_INVALID);
+}
+
+// Replays a picture file through parseLine() and the PenPlanner like the
+// sketch does and records travel ('T') and draw ('D') moves.
+static std::string plan(const char *const *lines, int count, int &strokes) {
+  PenPlanner planner;
+  beginPicture(planner);
+  std::string moves;
+  for (int i = 0; i < count; i++) {
+    float x = 0, y = 0;
+    const LineKind kind = parseLine(lines[i], x, y);
+    if (kind == LINE_PEN_UP) penUpLine(planner);
+    if (kind != LINE_POINT) continue;
+    moves += nextPoint(planner) == MOVE_TRAVEL ? 'T' : 'D';
+  }
+  strokes = planner.strokes;
+  return moves;
+}
+
+static void testPenPlanner() {
+  int strokes = 0;
+  // Old files without "up": one stroke, only the first point is a travel move.
+  const char *single[] = {"0.1,0.1", "0.9,0.1", "", "0.9,0.9"};
+  CHECK(plan(single, 4, strokes) == "TDD");
+  CHECK(strokes == 1);
+
+  // Two strokes; repeated or leading/trailing "up" lines do no harm.
+  const char *two[] = {"up", "0.1,0.1", "0.2,0.2", "up", "up", "# roof", "0.5,0.5", "0.6,0.6", "up"};
+  CHECK(plan(two, 9, strokes) == "TDTD");
+  CHECK(strokes == 2);
+
+  // A single point between two "up" lines is a dot: travel there, pen down.
+  const char *dot[] = {"0.1,0.1", "0.2,0.1", "up", "0.5,0.5", "up", "0.7,0.7", "0.8,0.8"};
+  CHECK(plan(dot, 7, strokes) == "TDTTD");
+  CHECK(strokes == 3);
+
+  const char *empty[] = {"up", "# nothing"};
+  CHECK(plan(empty, 2, strokes).empty());
+  CHECK(strokes == 0);
+}
+
 int main() {
   testParsePointValid();
   testParsePointRejects();
   testBlankOrComment();
   testToPlotter();
   testLines();
+  testParseLine();
+  testPenPlanner();
   return TEST_RESULT();
 }

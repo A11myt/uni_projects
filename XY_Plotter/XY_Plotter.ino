@@ -2,6 +2,7 @@
 #include <SD.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
+#include <Servo.h>
 #include "PlotterLogic.h"
 
 LiquidCrystal_I2C lcd(0x27, 20, 4);
@@ -25,6 +26,16 @@ const int dirPinX = 3;
 const int enaPin = 7;
 const int Speed = 2;
 
+// Stifthub per Servo. Ohne Servo HAS_PEN_SERVO = false setzen: Dann zeichnet
+// der Stift auch die Fahrten zwischen zwei Strichen (wie frueher).
+const bool HAS_PEN_SERVO = true;
+const int PEN_SERVO_PIN = 9;
+const int PEN_UP_ANGLE = 90;     // Winkel, bei dem der Stift das Papier nicht beruehrt
+const int PEN_DOWN_ANGLE = 30;   // Winkel, bei dem der Stift aufliegt
+const int PEN_SETTLE_MS = 250;   // Wartezeit, bis der Servo seine Position erreicht hat
+Servo penServo;
+bool penIsDown = false;
+
 // Joystick-Schwellen (analogRead 0..1023)
 const int JOY_UP = 1000;
 const int JOY_DOWN = 20;
@@ -45,6 +56,8 @@ void left(int steps);
 void up(int steps);
 void down(int steps);
 void waitForButtonRelease();
+void penUp();
+void penDown();
 
 void setup()
 {
@@ -52,6 +65,12 @@ void setup()
   lcd.init();
   lcd.backlight();
   updateMenu();
+
+  if (HAS_PEN_SERVO) {
+    penServo.attach(PEN_SERVO_PIN);
+    penServo.write(PEN_UP_ANGLE);
+    delay(PEN_SETTLE_MS);
+  }
 
   pinMode(enaPin, OUTPUT);
   digitalWrite(enaPin, HIGH);
@@ -144,6 +163,7 @@ void execute() //fuehrt ausgewaehlten Menueeintrag aus, wenn der Button gedrueck
 
 void freeDraw()
 {
+  penDown();
   while (analogRead(A2) > 0)
   {
     while (analogRead(A1) > 520)
@@ -207,6 +227,7 @@ void freeDraw()
 
 void analytics() //zeichnet ein Achsenkreuz und folgt danach der absoluten Joystick-Position
 {
+  penDown();
   up(height / 2);
   right(width / 4);
   up(30);
@@ -345,16 +366,23 @@ void drawPic(const String &fileName) //Oeffnet die Textdatei und malt Inhalt anh
     Serial.println(F("file is available"));
     int lineNumber = 0;
     int skipped = 0;
+    plotter::PenPlanner plan;
+    plotter::beginPicture(plan);
 
-    //lese die Datei Zeile fuer Zeile ("x,y"); Leer-, Kommentar- und
+    //lese die Datei Zeile fuer Zeile ("x,y" oder "up"); Leer-, Kommentar- und
     //kaputte Zeilen werden uebersprungen statt den Stift in eine Ecke zu fahren
     while (dataFile.available()) {
       const String line = dataFile.readStringUntil('\n');
       lineNumber++;
       float x = 0;
       float y = 0;
-      if (!plotter::parsePoint(line.c_str(), x, y)) {
-        if (!plotter::isBlankOrComment(line.c_str())) {
+      const plotter::LineKind kind = plotter::parseLine(line.c_str(), x, y);
+      if (kind == plotter::LINE_PEN_UP) {
+        plotter::penUpLine(plan);
+        continue;
+      }
+      if (kind != plotter::LINE_POINT) {
+        if (kind == plotter::LINE_INVALID) {
           skipped++;
           Serial.print(F("skipping line "));
           Serial.println(lineNumber);
@@ -362,7 +390,13 @@ void drawPic(const String &fileName) //Oeffnet die Textdatei und malt Inhalt anh
         continue;
       }
       const plotter::Point target = plotter::toPlotter(x, y, width, height);
-      moveTo(target.x, target.y);
+      if (plotter::nextPoint(plan) == plotter::MOVE_TRAVEL) {
+        penUp();
+        moveTo(target.x, target.y);
+        penDown();
+      } else {
+        moveTo(target.x, target.y);
+      }
     }
     dataFile.close();
     if (skipped > 0) {
@@ -398,9 +432,27 @@ void moveTo(int x, int y)
   }
 }
 
+// Faehrt mit angehobenem Stift zum Ursprung.
 void goHome()
 {
+  penUp();
   moveTo(0, 0);
+}
+
+void penUp()
+{
+  if (!HAS_PEN_SERVO || !penIsDown) return;
+  penServo.write(PEN_UP_ANGLE);
+  delay(PEN_SETTLE_MS);
+  penIsDown = false;
+}
+
+void penDown()
+{
+  if (!HAS_PEN_SERVO || penIsDown) return;
+  penServo.write(PEN_DOWN_ANGLE);
+  delay(PEN_SETTLE_MS);
+  penIsDown = true;
 }
 
 //Stepper Bewegungsrichtungen. Jede Funktion bleibt am Rand des
@@ -455,8 +507,10 @@ void down(int steps)
 
 void outline()  //Zeichnet Rahmen um Zeichenbereich
 {
+  penDown();
   up(height);
   right(width);
   down(height);
   left(width);
+  penUp();
 }

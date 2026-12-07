@@ -31,6 +31,7 @@ jobs:
             - name: LedControl
             - name: LiquidCrystal I2C
             - name: SD
+            - name: Servo
 
   esp32:
     name: ESP32 (Pong, Spektrum_Visualizer)

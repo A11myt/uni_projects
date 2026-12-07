@@ -69,6 +69,65 @@ inline bool isBlankOrComment(const char *line) {
   return *line == '\0' || *line == '#';
 }
 
+// Art einer Zeile der Bilddatei (siehe parseLine()).
+enum LineKind {
+  LINE_SKIP,     // leer oder Kommentar
+  LINE_POINT,    // "x,y"
+  LINE_PEN_UP,   // "up": Strich zu Ende, Stift anheben
+  LINE_INVALID,  // kaputt, wird uebersprungen und gemeldet
+};
+
+// true, wenn die Zeile (ohne Leerzeichen, \r und Kommentar) genau das
+// Schluesselwort ist. Gross-/Kleinschreibung ist egal.
+inline bool isKeyword(const char *line, const char *word) {
+  while (*line == ' ' || *line == '\t') line++;
+  while (*word != '\0') {
+    char c = *line;
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (c != *word) return false;
+    line++;
+    word++;
+  }
+  while (*line == ' ' || *line == '\t' || *line == '\r' || *line == '\n') line++;
+  return *line == '\0' || *line == '#';
+}
+
+// Liest eine Zeile der Bilddatei. Neben "x,y" gibt es die Zeile "up": Sie
+// beendet den aktuellen Strich, der Stift faehrt angehoben zum naechsten
+// Punkt. Dateien ohne "up" sind ein einziger Strich (wie bisher).
+inline LineKind parseLine(const char *line, float &x, float &y) {
+  if (parsePoint(line, x, y)) return LINE_POINT;
+  if (isBlankOrComment(line)) return LINE_SKIP;
+  if (isKeyword(line, "up")) return LINE_PEN_UP;
+  return LINE_INVALID;
+}
+
+// Entscheidet pro Punkt, ob der Stift dorthin faehrt (angehoben) oder zeichnet.
+// Der erste Punkt eines Bildes und der erste Punkt nach "up" sind Fahrten:
+// Stift hoch, hinfahren, Stift runter. Alle anderen Punkte werden gezeichnet.
+enum MoveKind { MOVE_TRAVEL, MOVE_DRAW };
+
+struct PenPlanner {
+  bool strokeStart;
+  int strokes;  // Anzahl begonnener Striche (fuer die Anzeige)
+};
+
+inline void beginPicture(PenPlanner &plan) {
+  plan.strokeStart = true;
+  plan.strokes = 0;
+}
+
+inline void penUpLine(PenPlanner &plan) { plan.strokeStart = true; }
+
+inline MoveKind nextPoint(PenPlanner &plan) {
+  if (plan.strokeStart) {
+    plan.strokeStart = false;
+    plan.strokes++;
+    return MOVE_TRAVEL;
+  }
+  return MOVE_DRAW;
+}
+
 // Normierten Wert (0..1, wird begrenzt) auf 0..range Schritte abbilden.
 inline int toSteps(float normalised, int range) {
   if (normalised < 0.0f) normalised = 0.0f;
