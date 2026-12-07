@@ -24,7 +24,14 @@ const int dirPinY = 5;
 const int stepPinX = 4;
 const int dirPinX = 3;
 const int enaPin = 7;
-const int Speed = 2;
+const int Speed = 2;      // halbe Schrittperiode in ms fuer Joystick-Modi und Rahmen
+
+// Schrittzeiten fuer Bilder (halbe Periode in Mikrosekunden, siehe Ramp in
+// PlotterLogic.h). Zeichnen: konstant wie bisher (2 ms). Leerfahrten mit
+// gehobenem Stift beschleunigen in RAMP_STEPS Schritten auf TRAVEL_CRUISE_US.
+// Verliert der Motor Schritte, TRAVEL_CRUISE_US erhoehen.
+const plotter::Ramp DRAW_RAMP = {2000, 2000, 0};
+const plotter::Ramp TRAVEL_RAMP = {2000, 1000, 100};
 
 // Stifthub per Servo. Ohne Servo HAS_PEN_SERVO = false setzen: Dann zeichnet
 // der Stift auch die Fahrten zwischen zwei Strichen (wie frueher).
@@ -49,6 +56,7 @@ void analytics();
 void fileMenu();
 void drawPic(const String &fileName);
 void moveTo(int x, int y);
+void stepMotors(int stepX, int stepY, unsigned int halfPeriodUs);
 void goHome();
 void outline();
 void right(int steps);
@@ -415,21 +423,40 @@ void drawPic(const String &fileName) //Oeffnet die Textdatei und malt Inhalt anh
 
 // Faehrt auf einer Geraden (Bresenham, siehe PlotterLogic.h) zu x/y.
 // Ziele ausserhalb des Zeichenbereichs werden auf den Rand begrenzt.
+// Beide Motoren machen ihren Schritt gleichzeitig; die Schrittzeit kommt aus
+// der Rampe (Leerfahrt oder Zeichnen, je nach Stiftstellung).
 void moveTo(int x, int y)
 {
   x = constrain(x, 0, width);
   y = constrain(y, 0, height);
   plotter::LineStepper line;
   plotter::beginLine(line, xPos, yPos, x, y);
+  const long total = plotter::lineSteps(line);
+  const plotter::Ramp &ramp = (HAS_PEN_SERVO && !penIsDown) ? TRAVEL_RAMP : DRAW_RAMP;
   int stepX = 0;
   int stepY = 0;
+  long index = 0;
   while (plotter::nextStep(line, stepX, stepY))
   {
-    if (stepX > 0) right(1);
-    else if (stepX < 0) left(1);
-    if (stepY > 0) up(1);
-    else if (stepY < 0) down(1);
+    stepMotors(stepX, stepY, plotter::rampDelayUs(ramp, index, total));
+    index++;
   }
+}
+
+// Ein Schritt je Achse (-1, 0, +1), beide STEP-Pins gleichzeitig.
+void stepMotors(int stepX, int stepY, unsigned int halfPeriodUs)
+{
+  digitalWrite(enaPin, HIGH);
+  if (stepX != 0) digitalWrite(dirPinX, stepX > 0 ? HIGH : LOW);
+  if (stepY != 0) digitalWrite(dirPinY, stepY > 0 ? HIGH : LOW);
+  if (stepX != 0) digitalWrite(stepPinX, HIGH);
+  if (stepY != 0) digitalWrite(stepPinY, HIGH);
+  delayMicroseconds(halfPeriodUs);
+  digitalWrite(stepPinX, LOW);
+  digitalWrite(stepPinY, LOW);
+  delayMicroseconds(halfPeriodUs);
+  xPos += stepX;
+  yPos += stepY;
 }
 
 // Faehrt mit angehobenem Stift zum Ursprung.

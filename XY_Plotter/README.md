@@ -85,8 +85,8 @@ you changed the drawing area. The house example:
 
 - `XY_Plotter.ino`: menu, joystick, SD card and stepper control.
 - `PlotterLogic.h`: picture-line parser (`x,y` / `up`), stroke planning (when
-  to lift the pen), mapping from image coordinates to steps and the
-  straight-line stepper. Plain C++ without Arduino calls,
+  to lift the pen), mapping from image coordinates to steps, the
+  straight-line stepper and the speed ramp. Plain C++ without Arduino calls,
   unit-tested on the PC by `tools/host-check/check.sh`
   (`tools/host-check/tests/plotter_logic_test.cpp`).
 
@@ -129,6 +129,18 @@ reset when it moves.
 
 Free draw, joystick analysis and the start-up frame draw with the pen down;
 every return to the origin lifts it.
+
+### Speed
+
+For pictures both motors step at the same time, so diagonals are as fast as
+straight lines. While drawing, each step takes 2 × 2 ms as before
+(`DRAW_RAMP`). Pen-up travel accelerates over 100 steps from that speed to
+twice as fast and slows down again before the target (`TRAVEL_RAMP`, a
+trapezoid ramp from `PlotterLogic.h`). No motor ever steps faster than before
+while drawing. If the motors lose steps during travel, raise
+`TRAVEL_RAMP.cruiseUs`; if they run smoothly, you can try lowering the drawing
+speed's values too. The joystick modes and the start-up frame still use the
+fixed `Speed`.
 
 ## Libraries
 

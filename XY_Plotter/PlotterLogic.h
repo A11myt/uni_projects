@@ -191,4 +191,31 @@ inline bool nextStep(LineStepper &line, int &stepX, int &stepY) {
   return true;
 }
 
+// Anzahl der Schritte, die eine mit beginLine() begonnene Gerade braucht.
+inline long lineSteps(const LineStepper &line) {
+  const long ady = -static_cast<long>(line.dy);
+  return line.dx > ady ? line.dx : ady;
+}
+
+// Trapez-Rampe fuer die Schrittzeit: Die ersten und letzten rampSteps
+// Schritte einer Geraden gehen linear von startUs auf cruiseUs (halbe
+// Periode in Mikrosekunden, also Zeit fuer HIGH bzw. LOW am STEP-Pin).
+// Kurze Geraden erreichen cruiseUs nicht und bremsen frueher wieder ab.
+struct Ramp {
+  unsigned int startUs;
+  unsigned int cruiseUs;
+  unsigned int rampSteps;
+};
+
+inline unsigned int rampDelayUs(const Ramp &ramp, long index, long total) {
+  if (ramp.rampSteps == 0 || ramp.cruiseUs >= ramp.startUs) return ramp.cruiseUs;
+  long k = index;
+  const long fromEnd = total - 1 - index;
+  if (fromEnd < k) k = fromEnd;
+  if (k < 0) k = 0;
+  if (k >= static_cast<long>(ramp.rampSteps)) return ramp.cruiseUs;
+  const unsigned long span = ramp.startUs - ramp.cruiseUs;
+  return ramp.startUs - static_cast<unsigned int>(span * static_cast<unsigned long>(k) / ramp.rampSteps);
+}
+
 }  // namespace plotter

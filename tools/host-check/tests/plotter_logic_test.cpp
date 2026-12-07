@@ -167,6 +167,45 @@ static void testPenPlanner() {
   CHECK(strokes == 0);
 }
 
+static void testLineSteps() {
+  LineStepper line;
+  beginLine(line, 0, 0, 7, -3);
+  CHECK(lineSteps(line) == 7);
+  beginLine(line, 5, 5, 2, 20);
+  CHECK(lineSteps(line) == 15);
+  beginLine(line, 1, 1, 1, 1);
+  CHECK(lineSteps(line) == 0);
+}
+
+static void testRamp() {
+  const Ramp ramp = {2000, 1000, 100};
+  // Long line: starts slow, reaches cruise speed, slows down symmetrically.
+  CHECK(rampDelayUs(ramp, 0, 1000) == 2000);
+  CHECK(rampDelayUs(ramp, 50, 1000) == 1500);
+  CHECK(rampDelayUs(ramp, 100, 1000) == 1000);
+  CHECK(rampDelayUs(ramp, 500, 1000) == 1000);
+  CHECK(rampDelayUs(ramp, 949, 1000) == 1500);
+  CHECK(rampDelayUs(ramp, 999, 1000) == 2000);
+  // Never faster than cruise, never slower than start, smooth (no jumps).
+  for (long total : {1L, 2L, 3L, 57L, 199L, 200L, 1189L}) {
+    unsigned int previous = rampDelayUs(ramp, 0, total);
+    for (long i = 0; i < total; i++) {
+      const unsigned int d = rampDelayUs(ramp, i, total);
+      CHECK(d >= 1000 && d <= 2000);
+      CHECK(d + 10 >= previous && previous + 10 >= d);
+      CHECK(d == rampDelayUs(ramp, total - 1 - i, total));  // symmetric
+      previous = d;
+    }
+  }
+  // Short line: does not reach cruise speed.
+  CHECK(rampDelayUs(ramp, 10, 21) == 1900);
+  // No ramp configured: constant speed, as before.
+  const Ramp constant = {2000, 2000, 100};
+  CHECK(rampDelayUs(constant, 0, 10) == 2000);
+  const Ramp noSteps = {2000, 800, 0};
+  CHECK(rampDelayUs(noSteps, 0, 10) == 800);
+}
+
 int main() {
   testParsePointValid();
   testParsePointRejects();
@@ -175,5 +214,7 @@ int main() {
   testLines();
   testParseLine();
   testPenPlanner();
+  testLineSteps();
+  testRamp();
   return TEST_RESULT();
 }

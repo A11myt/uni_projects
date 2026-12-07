@@ -11,9 +11,10 @@
 
 #include "../../XY_Plotter/PlotterLogic.h"
 
-// Timing of XY_Plotter.ino: each motor step is HIGH + LOW with delay(Speed),
-// and moveTo() steps X and Y one after the other on diagonals.
-const int STEP_MS = 2 * 2;
+// Timing of XY_Plotter.ino (keep in sync): every Bresenham step takes two
+// half periods from the ramp, both motors step at the same time.
+const plotter::Ramp DRAW_RAMP = {2000, 2000, 0};
+const plotter::Ramp TRAVEL_RAMP = {2000, 1000, 100};
 const int PEN_SETTLE_MS = 250;
 
 // One image pixel per SCALE motor steps, plus a margin around the area.
@@ -41,7 +42,8 @@ struct Sim {
   int areaW, areaH;
   int x = 0, y = 0;  // pen position in steps, origin bottom left
   bool penDown = false;
-  long drawSteps = 0, travelSteps = 0, motorSteps = 0, penMoves = 0;
+  long drawSteps = 0, travelSteps = 0, penMoves = 0;
+  double micros = 0;
   long travelDash = 0;
 
   void plot() {
@@ -63,11 +65,14 @@ struct Sim {
     ty = ty < 0 ? 0 : (ty > areaH ? areaH : ty);
     plotter::LineStepper line;
     plotter::beginLine(line, x, y, tx, ty);
+    const long total = plotter::lineSteps(line);
+    const plotter::Ramp &ramp = penDown ? DRAW_RAMP : TRAVEL_RAMP;
     int sx = 0, sy = 0;
+    long index = 0;
     while (plotter::nextStep(line, sx, sy)) {
       x += sx;
       y += sy;
-      motorSteps += (sx != 0) + (sy != 0);
+      micros += 2.0 * plotter::rampDelayUs(ramp, index++, total);
       (penDown ? drawSteps : travelSteps)++;
       plot();
     }
@@ -140,7 +145,7 @@ int main(int argc, char **argv) {
   sim.pen(false);
   sim.moveTo(0, 0);  // goHome()
 
-  const long ms = sim.motorSteps * STEP_MS + sim.penMoves * PEN_SETTLE_MS;
+  const long ms = static_cast<long>(sim.micros / 1000) + sim.penMoves * PEN_SETTLE_MS;
   std::fprintf(stderr,
                "%d points, %d strokes, %d invalid lines\n"
                "drawing %ld steps, pen-up travel %ld steps\n"
