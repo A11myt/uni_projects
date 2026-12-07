@@ -56,8 +56,10 @@ python3 tools/svg2plot/svg2plot.py drawing.svg -o DRAWING.TXT
 
 It understands paths (lines and Bézier curves; arcs become straight lines),
 lines, polylines, polygons, rectangles, circles and ellipses. Transforms are
-ignored. Since there is no pen lift, all shapes are joined into one stroke, so
-draw the SVG as a single line where possible. `--area 1189x820` must match
+ignored. Every shape and every subpath becomes its own stroke, with an `up`
+line in between. For a plotter without pen lift (`HAS_PEN_SERVO = false`) add
+`--single-stroke`: all shapes are then joined into one line, so draw the SVG as
+a single line where possible. `--area 1189x820` must match
 `width`/`height` in the sketch if you changed them. An example is in
 `tools/svg2plot/examples/` (`house.svg` -> `HOUSE.TXT`).
 

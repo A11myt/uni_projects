@@ -43,6 +43,13 @@ class PathTest(unittest.TestCase):
         second = pts[1 + svg2plot.CURVE_SEGMENTS:1 + 2 * svg2plot.CURVE_SEGMENTS]
         self.assertLess(min(p[1] for p in second), 0)
 
+    def test_each_moveto_starts_a_stroke(self):
+        strokes = svg2plot.path_strokes("M0 0 L1 0 M5 5 l1 1 m2 2 h3")
+        self.assertEqual(strokes, [[(0, 0), (1, 0)], [(5, 5), (6, 6)], [(8, 8), (11, 8)]])
+        # Z closes to the start of the current subpath, not of the path.
+        strokes = svg2plot.path_strokes("M0 0 L1 0 M5 5 L6 5 L6 6 Z")
+        self.assertEqual(strokes[1][-1], (5, 5))
+
     def test_bad_path(self):
         with self.assertRaises(ValueError):
             svg2plot.path_points("10 10")
@@ -66,6 +73,7 @@ class ShapeTest(unittest.TestCase):
         self.assertTrue(close(circle[0], (7, 5)))
         self.assertTrue(close(circle[-1], (7, 5)))
         self.assertEqual(pts[-2:], [(1, 2), (3, 4)])
+        self.assertEqual(len(svg2plot.svg_strokes(root)), 4)  # one per shape
 
 
 class NormaliseTest(unittest.TestCase):
@@ -86,11 +94,60 @@ class NormaliseTest(unittest.TestCase):
         for x, y in pts:
             self.assertTrue(0 <= x <= 1 and 0 <= y <= 1)
 
+    def test_strokes_share_one_scale(self):
+        strokes = svg2plot.normalise_strokes([[(0, 0), (10, 0)], [(0, 10), (10, 10), (10, 10)]],
+                                             area=(100, 100), margin=0)
+        self.assertEqual(strokes, [[(0, 0), (1, 0)], [(0, 1), (1, 1)]])
+        self.assertEqual(svg2plot.normalise_strokes([[], []]), [])
+
+    def test_join_strokes(self):
+        joined = svg2plot.join_strokes([[(0, 0), (1, 0)], [(1, 0), (1, 1)], [(0, 1)]])
+        self.assertEqual(joined, [[(0, 0), (1, 0), (1, 1), (0, 1)]])
+
     def test_single_point(self):
         self.assertEqual(svg2plot.normalise([(3, 3)], area=(10, 10)), [(0.5, 0.5)])
 
 
+def run_cli(svg_text, *extra):
+    """Runs main() on an SVG string, returns the non-comment output lines."""
+    with tempfile.TemporaryDirectory() as tmp:
+        svg = os.path.join(tmp, "in.svg")
+        out = os.path.join(tmp, "OUT.TXT")
+        with open(svg, "w") as handle:
+            handle.write(svg_text)
+        stderr = sys.stderr
+        sys.stderr = open(os.devnull, "w")
+        try:
+            status = svg2plot.main([svg, "-o", out] + list(extra))
+        finally:
+            sys.stderr.close()
+            sys.stderr = stderr
+        if status != 0:
+            return None
+        with open(out) as handle:
+            return [line for line in handle.read().splitlines() if not line.startswith("#")]
+
+
+TWO_SHAPES = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+              '<rect x="10" y="10" width="30" height="30"/>'
+              '<line x1="60" y1="90" x2="90" y2="90"/></svg>')
+
+
 class CliTest(unittest.TestCase):
+    def test_strokes_are_separated_by_up(self):
+        lines = run_cli(TWO_SHAPES)
+        self.assertEqual(lines.count("up"), 1)
+        self.assertEqual(len(lines), 5 + 1 + 2)
+        self.assertEqual(lines[5], "up")
+        for line in lines:
+            if line != "up":
+                self.assertRegex(line, FIRMWARE_LINE)
+
+    def test_single_stroke_has_no_up(self):
+        lines = run_cli(TWO_SHAPES, "--single-stroke")
+        self.assertNotIn("up", lines)
+        self.assertEqual(len(lines), 7)
+
     def test_output_is_readable_by_the_firmware(self):
         with tempfile.TemporaryDirectory() as tmp:
             svg = os.path.join(tmp, "star.svg")
