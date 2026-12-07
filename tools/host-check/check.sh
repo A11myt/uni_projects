@@ -53,6 +53,20 @@ else
   status=1
 fi
 
+# The plotter preview simulates the example picture with PlotterLogic.h; it
+# must read every line of it (no invalid lines) and produce an image.
+if g++ -std=gnu++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+      "$root/tools/preview/plot_preview.cpp" -o "$out/plot_preview" 2>"$out/plot.log" \
+    && "$out/plot_preview" "$root/tools/svg2plot/examples/HOUSE.TXT" \
+      >"$out/plot.ppm" 2>>"$out/plot.log" \
+    && grep -q ", 0 invalid lines" "$out/plot.log" \
+    && head -c 2 "$out/plot.ppm" | grep -q P6; then
+  echo "ok    preview:plotter"
+else
+  echo "FAIL  preview:plotter"; sed 's/^/      /' "$out/plot.log" | head -40
+  status=1
+fi
+
 # Tests for the SVG -> XY_Plotter converter (Python stdlib only).
 if command -v python3 >/dev/null; then
   if python3 -I "$root/tools/svg2plot/test_svg2plot.py" >"$out/svg2plot.log" 2>&1; then

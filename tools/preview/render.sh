@@ -15,3 +15,11 @@ for mode in channel level; do
     "$root/docs/images/spectrum-$mode.png"
   echo "wrote docs/images/spectrum-$mode.png"
 done
+
+# XY_Plotter: simulate the example picture step by step (same PlotterLogic.h).
+g++ -std=gnu++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  "$root/tools/preview/plot_preview.cpp" -o "$out/plot_preview"
+"$out/plot_preview" "$root/tools/svg2plot/examples/HOUSE.TXT" >"$out/house.ppm"
+python3 -I "$root/tools/preview/ppm2png.py" --plain "$out/house.ppm" \
+  "$root/docs/images/plotter-house.png"
+echo "wrote docs/images/plotter-house.png"

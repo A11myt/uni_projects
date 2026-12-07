@@ -70,11 +70,23 @@ steps). `--keep-order` keeps the SVG's order.
 `--area 1189x820` must match `width`/`height` in the sketch if you changed
 them. An example is in `tools/svg2plot/examples/` (`house.svg` -> `HOUSE.TXT`).
 
+### Preview before drawing
+
+`tools/preview/plot.sh PICTURE.TXT out.png` simulates the plotter step by step
+with the same code as the sketch (`PlotterLogic.h`) and renders what it would
+draw: strokes in dark blue, pen-up travel as a dashed red line. It also prints
+the number of strokes, invalid lines and an estimated drawing time (at the
+sketch's current step delay). Needs `g++` and Python 3. Pass `width height` if
+you changed the drawing area. The house example:
+
+![Simulated plot of HOUSE.TXT](../docs/images/plotter-house.png)
+
 ## Code layout
 
 - `XY_Plotter.ino`: menu, joystick, SD card and stepper control.
-- `PlotterLogic.h`: picture-line parser, mapping from image coordinates to
-  steps and the straight-line stepper. Plain C++ without Arduino calls,
+- `PlotterLogic.h`: picture-line parser (`x,y` / `up`), stroke planning (when
+  to lift the pen), mapping from image coordinates to steps and the
+  straight-line stepper. Plain C++ without Arduino calls,
   unit-tested on the PC by `tools/host-check/check.sh`
   (`tools/host-check/tests/plotter_logic_test.cpp`).
 
