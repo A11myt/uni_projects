@@ -50,6 +50,9 @@ one ends the game).
 gaps). Obstacles are lit like the snake; running into one ends the game, and
 food never appears on them.
 
+**Speed-up:** every eaten food makes the snake 3 % faster (at most 60 %), on
+top of the potentiometer setting. Set `SPEEDUP_PERCENT = 0` to turn it off.
+
 To reset the high score, run `EEPROM.write(0, 0);` once (for example from a
 tiny sketch) or flash an EEPROM-clear example.
 

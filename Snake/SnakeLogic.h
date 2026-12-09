@@ -173,6 +173,16 @@ inline Event step(Game &game) {
 
 inline int score(const Game &game, int initialLength) { return game.length - initialLength; }
 
+// Optional speed-up: every eaten food shortens the move delay by
+// percentPerFood percent, but never by more than maxPercent in total.
+inline int speedUpDelay(int baseDelay, int score, int percentPerFood, int maxPercent) {
+  if (score < 0 || percentPerFood <= 0) return baseDelay;
+  long cut = static_cast<long>(score) * percentPerFood;
+  if (cut > maxPercent) cut = maxPercent;
+  if (cut < 0) cut = 0;
+  return static_cast<int>(static_cast<long>(baseDelay) * (100 - cut) / 100);
+}
+
 // High score in EEPROM: one magic byte marks the slot as written (fresh
 // EEPROM reads 0xFF), followed by the score byte.
 const unsigned char HIGH_SCORE_MAGIC = 0x5A;

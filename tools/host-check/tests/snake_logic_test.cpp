@@ -207,7 +207,15 @@ static void testBoardFullCountsObstacles() {
   CHECK(!boardFull(g));
 }
 
+static void testSpeedUp() {
+  CHECK(speedUpDelay(400, 0, 3, 60) == 400);
+  CHECK(speedUpDelay(400, 5, 3, 60) == 340);   // 15 % faster
+  CHECK(speedUpDelay(400, 50, 3, 60) == 160);  // capped at 60 %
+  CHECK(speedUpDelay(400, 5, 0, 60) == 400);   // disabled
+}
+
 int main() {
+  testSpeedUp();
   testObstacleEndsTheGame();
   testFoodAndHeadAvoidObstacles();
   testBoardFullCountsObstacles();

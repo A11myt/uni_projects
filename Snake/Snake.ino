@@ -38,6 +38,11 @@ const bool WALLS = false;
 // 3 = frame with gaps, see snake::LEVELS in SnakeLogic.h)
 const int LEVEL = 0;
 
+// speed-up per eaten food in percent (0 = off, only the potentiometer counts)
+// and the largest total speed-up in percent
+const int SPEEDUP_PERCENT = 3;
+const int SPEEDUP_MAX_PERCENT = 60;
+
 
 // --------------------------------------------------------------- //
 // -------------------- supporting variables --------------------- //
@@ -166,6 +171,8 @@ void scanJoystick() {
 
   const float rawSpeed = constrain(analogRead(Pin::potentiometer), 0, 1023) / 1023.0f;
   snakeSpeed = 10 + static_cast<int>(pow(rawSpeed, 3.5f) * 990.0f);
+  snakeSpeed = snake::speedUpDelay(snakeSpeed, snake::score(game, initialSnakeLength),
+                                   SPEEDUP_PERCENT, SPEEDUP_MAX_PERCENT);
 
   static unsigned long lastFoodBlinkAt = 0;
   static bool foodVisible = true;
