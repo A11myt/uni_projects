@@ -151,7 +151,76 @@ static void testHighScoreDecode() {
   CHECK(decodeHighScore(0x00, 17) == 0);
 }
 
+static void testWallsEndTheGame() {
+  Game g = newGame(3, 0, 0);
+  g.walls = true;
+  steer(g, UP);
+  CHECK(step(g) == GAME_OVER);
+  CHECK(g.head.row == 0 && g.head.col == 0);  // head stays on the board
+
+  Game h = newGame(3, 3, 6);
+  h.walls = true;
+  steer(h, RIGHT);
+  CHECK(step(h) == MOVED);  // (3,7) is still inside
+  CHECK(step(h) == GAME_OVER);
+  CHECK(h.head.col == SIZE - 1);
+}
+
+static void testWrapIsDefault() {
+  Game g = newGame(3, 0, 0);
+  CHECK(!g.walls);
+  steer(g, UP);
+  CHECK(step(g) == MOVED);
+  CHECK(g.head.row == SIZE - 1);
+}
+
+static void testObstacleEndsTheGame() {
+  Game g = newGame(3, 2, 0);
+  loadLevel(g, 1);  // pillars at (2,2), (2,5), (5,2), (5,5)
+  CHECK(g.obstacleCount == 4);
+  CHECK(isObstacle(g, Point{2, 2}) && isObstacle(g, Point{5, 5}));
+  CHECK(!isObstacle(g, Point{2, 1}));
+  steer(g, RIGHT);
+  CHECK(step(g) == MOVED);  // (2,1)
+  CHECK(step(g) == GAME_OVER);  // (2,2) is a pillar
+}
+
+static void testFoodAndHeadAvoidObstacles() {
+  Game g = newGame(3, 0, 0);
+  loadLevel(g, 2);  // block at rows 3-4, cols 2-5
+  const int seq[] = {3, 3, 2, 4, 1, 1};  // (3,3) and (4,2) are blocked
+  SequenceRng rng = {seq, 6, 0};
+  CHECK(placeFood(g, rng));
+  CHECK(g.food.row == 1 && g.food.col == 1);
+
+  SequenceRng rng2 = {seq, 6, 0};
+  placeHead(g, rng2);
+  CHECK(g.head.row == 1 && g.head.col == 1);
+}
+
+static void testBoardFullCountsObstacles() {
+  Game g = newGame(CELLS - 8, 0, 0);
+  loadLevel(g, 2);  // 8 blocked cells
+  CHECK(boardFull(g));
+  loadLevel(g, 99);  // unknown level: open field
+  CHECK(g.obstacleCount == 0);
+  CHECK(!boardFull(g));
+}
+
+static void testSpeedUp() {
+  CHECK(speedUpDelay(400, 0, 3, 60) == 400);
+  CHECK(speedUpDelay(400, 5, 3, 60) == 340);   // 15 % faster
+  CHECK(speedUpDelay(400, 50, 3, 60) == 160);  // capped at 60 %
+  CHECK(speedUpDelay(400, 5, 0, 60) == 400);   // disabled
+}
+
 int main() {
+  testSpeedUp();
+  testObstacleEndsTheGame();
+  testFoodAndHeadAvoidObstacles();
+  testBoardFullCountsObstacles();
+  testWallsEndTheGame();
+  testWrapIsDefault();
   testIdleUntilSteered();
   testNoReverse();
   testWrapAround();

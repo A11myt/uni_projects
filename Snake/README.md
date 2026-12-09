@@ -41,6 +41,18 @@ All pins are set in the `Pin` struct at the top of `Snake.ino`.
 5. A new high score makes the border of the matrix blink. It is stored in the
    EEPROM (bytes 0 and 1), so it survives a power cycle.
 
+**Game mode:** by default the snake wraps around the edges. Set
+`WALLS = true` at the top of `Snake.ino` to make the edges walls (running into
+one ends the game).
+
+**Levels:** `LEVEL` at the top of `Snake.ino` picks an obstacle layout
+(0 = open field, 1 = four pillars, 2 = block in the middle, 3 = frame with
+gaps). Obstacles are lit like the snake; running into one ends the game, and
+food never appears on them.
+
+**Speed-up:** every eaten food makes the snake 3 % faster (at most 60 %), on
+top of the potentiometer setting. Set `SPEEDUP_PERCENT = 0` to turn it off.
+
 To reset the high score, run `EEPROM.write(0, 0);` once (for example from a
 tiny sketch) or flash an EEPROM-clear example.
 
