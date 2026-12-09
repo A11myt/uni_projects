@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 100">
-  <!-- One continuous stroke: the plotter cannot lift the pen yet. -->
+  <!-- Three subpaths: outline, ceiling line and door. svg2plot lifts the pen between them. -->
   <path d="M10 95 L10 45 L60 5 L110 45 L110 95 Z
            M10 45 L110 45
            M45 95 L45 65 Q60 55 75 65 L75 95"/>

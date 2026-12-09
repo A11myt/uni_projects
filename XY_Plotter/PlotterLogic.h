@@ -69,6 +69,65 @@ inline bool isBlankOrComment(const char *line) {
   return *line == '\0' || *line == '#';
 }
 
+// Art einer Zeile der Bilddatei (siehe parseLine()).
+enum LineKind {
+  LINE_SKIP,     // leer oder Kommentar
+  LINE_POINT,    // "x,y"
+  LINE_PEN_UP,   // "up": Strich zu Ende, Stift anheben
+  LINE_INVALID,  // kaputt, wird uebersprungen und gemeldet
+};
+
+// true, wenn die Zeile (ohne Leerzeichen, \r und Kommentar) genau das
+// Schluesselwort ist. Gross-/Kleinschreibung ist egal.
+inline bool isKeyword(const char *line, const char *word) {
+  while (*line == ' ' || *line == '\t') line++;
+  while (*word != '\0') {
+    char c = *line;
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (c != *word) return false;
+    line++;
+    word++;
+  }
+  while (*line == ' ' || *line == '\t' || *line == '\r' || *line == '\n') line++;
+  return *line == '\0' || *line == '#';
+}
+
+// Liest eine Zeile der Bilddatei. Neben "x,y" gibt es die Zeile "up": Sie
+// beendet den aktuellen Strich, der Stift faehrt angehoben zum naechsten
+// Punkt. Dateien ohne "up" sind ein einziger Strich (wie bisher).
+inline LineKind parseLine(const char *line, float &x, float &y) {
+  if (parsePoint(line, x, y)) return LINE_POINT;
+  if (isBlankOrComment(line)) return LINE_SKIP;
+  if (isKeyword(line, "up")) return LINE_PEN_UP;
+  return LINE_INVALID;
+}
+
+// Entscheidet pro Punkt, ob der Stift dorthin faehrt (angehoben) oder zeichnet.
+// Der erste Punkt eines Bildes und der erste Punkt nach "up" sind Fahrten:
+// Stift hoch, hinfahren, Stift runter. Alle anderen Punkte werden gezeichnet.
+enum MoveKind { MOVE_TRAVEL, MOVE_DRAW };
+
+struct PenPlanner {
+  bool strokeStart;
+  int strokes;  // Anzahl begonnener Striche (fuer die Anzeige)
+};
+
+inline void beginPicture(PenPlanner &plan) {
+  plan.strokeStart = true;
+  plan.strokes = 0;
+}
+
+inline void penUpLine(PenPlanner &plan) { plan.strokeStart = true; }
+
+inline MoveKind nextPoint(PenPlanner &plan) {
+  if (plan.strokeStart) {
+    plan.strokeStart = false;
+    plan.strokes++;
+    return MOVE_TRAVEL;
+  }
+  return MOVE_DRAW;
+}
+
 // Normierten Wert (0..1, wird begrenzt) auf 0..range Schritte abbilden.
 inline int toSteps(float normalised, int range) {
   if (normalised < 0.0f) normalised = 0.0f;
@@ -130,6 +189,59 @@ inline bool nextStep(LineStepper &line, int &stepX, int &stepY) {
     stepY = line.sy;
   }
   return true;
+}
+
+// Anzahl der Schritte, die eine mit beginLine() begonnene Gerade braucht.
+inline long lineSteps(const LineStepper &line) {
+  const long ady = -static_cast<long>(line.dy);
+  return line.dx > ady ? line.dx : ady;
+}
+
+// Trapez-Rampe fuer die Schrittzeit: Die ersten und letzten rampSteps
+// Schritte einer Geraden gehen linear von startUs auf cruiseUs (halbe
+// Periode in Mikrosekunden, also Zeit fuer HIGH bzw. LOW am STEP-Pin).
+// Kurze Geraden erreichen cruiseUs nicht und bremsen frueher wieder ab.
+struct Ramp {
+  unsigned int startUs;
+  unsigned int cruiseUs;
+  unsigned int rampSteps;
+};
+
+inline unsigned int rampDelayUs(const Ramp &ramp, long index, long total) {
+  if (ramp.rampSteps == 0 || ramp.cruiseUs >= ramp.startUs) return ramp.cruiseUs;
+  long k = index;
+  const long fromEnd = total - 1 - index;
+  if (fromEnd < k) k = fromEnd;
+  if (k < 0) k = 0;
+  if (k >= static_cast<long>(ramp.rampSteps)) return ramp.cruiseUs;
+  const unsigned long span = ramp.startUs - ramp.cruiseUs;
+  return ramp.startUs - static_cast<unsigned int>(span * static_cast<unsigned long>(k) / ramp.rampSteps);
+}
+
+// Fortschritt in Prozent (0..100), z. B. aus Dateiposition und -groesse.
+inline int progressPercent(unsigned long done, unsigned long total) {
+  if (total == 0) return 100;
+  if (done >= total) return 100;
+  // done * 100 wuerde bei sehr grossen Dateien 32 Bit (AVR) ueberlaufen.
+  if (total > 40000000UL) return static_cast<int>(done / (total / 100UL));
+  return static_cast<int>(done * 100UL / total);
+}
+
+// Schreibt einen Fortschrittsbalken fuer das LCD nach out, z. B.
+// "##########------ 63%" (width Zeichen Balken, dann " NNN%"), mit '\0'
+// abgeschlossen. out muss mindestens width + 6 Zeichen fassen.
+inline void progressBar(char *out, int width, int percent) {
+  if (percent < 0) percent = 0;
+  if (percent > 100) percent = 100;
+  const int filled = percent * width / 100;
+  int i = 0;
+  for (; i < width; i++) out[i] = i < filled ? '#' : '-';
+  out[i++] = ' ';
+  out[i++] = percent >= 100 ? '1' : ' ';
+  out[i++] = percent >= 10 ? static_cast<char>('0' + (percent / 10) % 10) : ' ';
+  out[i++] = static_cast<char>('0' + percent % 10);
+  out[i++] = '%';
+  out[i] = '\0';
 }
 
 }  // namespace plotter

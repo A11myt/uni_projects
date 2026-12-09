@@ -37,8 +37,10 @@ Each project folder has its own README with hardware, wiring and libraries.
 - Includes menu navigation on an LCD display
 - Demonstrates motor control and coordinate-based movement
 
-- Draws pictures from the SD card on straight lines; SVGs can be converted
-  with `tools/svg2plot/svg2plot.py`
+- Draws pictures from the SD card on straight lines, with a servo pen lift
+  between strokes; SVGs can be converted with `tools/svg2plot/svg2plot.py`
+  (one stroke per shape, ordered for short pen-up travel) and previewed on the
+  PC with `tools/preview/plot.sh`
 
 ### 4. Pong
 - Two-player Pong on an ESP32 and the same 64x32 RGB LED matrix
@@ -76,11 +78,12 @@ This compiles every sketch with `g++` against small stub headers (syntax and
 type errors only, no hardware emulation) and then runs the unit tests in
 `tools/host-check/tests/` for the hardware-independent logic (Pong ball
 physics, AI and match winner, Snake board and collision rules, spectrum peak
-hold, auto-gain and bar colours, XY_Plotter line parser and straight-line stepping) with
+hold, auto-gain and bar colours, XY_Plotter line parser, pen-lift planning and straight-line stepping) with
 AddressSanitizer/UBSan, plus the Python tests of the SVG converter.
 
 `tools/preview/render.sh` renders simulated matrix frames (synthetic input,
-same logic headers as the sketches) into `docs/images/` for the READMEs.
+same logic headers as the sketches) and a simulated plot of the XY_Plotter
+example into `docs/images/` for the READMEs.
 
 ## Goals
 These projects were created to:

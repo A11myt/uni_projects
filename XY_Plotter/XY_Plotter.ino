@@ -2,6 +2,7 @@
 #include <SD.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
+#include <Servo.h>
 #include "PlotterLogic.h"
 
 LiquidCrystal_I2C lcd(0x27, 20, 4);
@@ -23,7 +24,32 @@ const int dirPinY = 5;
 const int stepPinX = 4;
 const int dirPinX = 3;
 const int enaPin = 7;
-const int Speed = 2;
+const int Speed = 2;      // halbe Schrittperiode in ms fuer Joystick-Modi und Rahmen
+
+// Schrittzeiten fuer Bilder (halbe Periode in Mikrosekunden, siehe Ramp in
+// PlotterLogic.h): {Start, Reisegeschwindigkeit, Rampenlaenge in Schritten}.
+// Zeichnen: konstant wie bisher (2 ms). Leerfahrten mit gehobenem Stift
+// beschleunigen in 100 Schritten auf 1 ms. Verliert der Motor dabei
+// Schritte, den mittleren Wert von TRAVEL_RAMP erhoehen.
+// tools/preview/plot_preview.cpp nutzt dieselben Werte (gleich halten).
+const plotter::Ramp DRAW_RAMP = {2000, 2000, 0};
+const plotter::Ramp TRAVEL_RAMP = {2000, 1000, 100};
+
+// Stifthub per Servo. Ohne Servo HAS_PEN_SERVO = false setzen: Dann zeichnet
+// der Stift auch die Fahrten zwischen zwei Strichen (wie frueher).
+const bool HAS_PEN_SERVO = true;
+const int PEN_SERVO_PIN = 9;
+const int PEN_UP_ANGLE = 90;     // Winkel, bei dem der Stift das Papier nicht beruehrt
+const int PEN_DOWN_ANGLE = 30;   // Winkel, bei dem der Stift aufliegt
+const int PEN_SETTLE_MS = 250;   // Wartezeit, bis der Servo seine Position erreicht hat
+Servo penServo;
+bool penIsDown = false;
+
+// Abbruch beim Zeichnen eines Bildes: moveTo() fragt alle ABORT_CHECK_STEPS
+// Schritte den Button ab, solange abortEnabled gesetzt ist.
+const int ABORT_CHECK_STEPS = 64;
+bool abortEnabled = false;
+bool abortRequested = false;
 
 // Joystick-Schwellen (analogRead 0..1023)
 const int JOY_UP = 1000;
@@ -38,6 +64,7 @@ void analytics();
 void fileMenu();
 void drawPic(const String &fileName);
 void moveTo(int x, int y);
+void stepMotors(int stepX, int stepY, unsigned int halfPeriodUs);
 void goHome();
 void outline();
 void right(int steps);
@@ -45,6 +72,9 @@ void left(int steps);
 void up(int steps);
 void down(int steps);
 void waitForButtonRelease();
+void penUp();
+void penDown();
+void showProgress(int percent);
 
 void setup()
 {
@@ -52,6 +82,12 @@ void setup()
   lcd.init();
   lcd.backlight();
   updateMenu();
+
+  if (HAS_PEN_SERVO) {
+    penServo.attach(PEN_SERVO_PIN);
+    penServo.write(PEN_UP_ANGLE);
+    delay(PEN_SETTLE_MS);
+  }
 
   pinMode(enaPin, OUTPUT);
   digitalWrite(enaPin, HIGH);
@@ -144,6 +180,7 @@ void execute() //fuehrt ausgewaehlten Menueeintrag aus, wenn der Button gedrueck
 
 void freeDraw()
 {
+  penDown();
   while (analogRead(A2) > 0)
   {
     while (analogRead(A1) > 520)
@@ -207,6 +244,7 @@ void freeDraw()
 
 void analytics() //zeichnet ein Achsenkreuz und folgt danach der absoluten Joystick-Position
 {
+  penDown();
   up(height / 2);
   right(width / 4);
   up(30);
@@ -345,16 +383,35 @@ void drawPic(const String &fileName) //Oeffnet die Textdatei und malt Inhalt anh
     Serial.println(F("file is available"));
     int lineNumber = 0;
     int skipped = 0;
+    plotter::PenPlanner plan;
+    plotter::beginPicture(plan);
+    const unsigned long fileSize = dataFile.size();
+    int shownPercent = -1;
+    abortRequested = false;
+    abortEnabled = true;
+    lcd.setCursor(0, 3);
+    lcd.print(F("Button: Abbruch"));
 
-    //lese die Datei Zeile fuer Zeile ("x,y"); Leer-, Kommentar- und
+    //lese die Datei Zeile fuer Zeile ("x,y" oder "up"); Leer-, Kommentar- und
     //kaputte Zeilen werden uebersprungen statt den Stift in eine Ecke zu fahren
-    while (dataFile.available()) {
+    while (dataFile.available() && !abortRequested) {
       const String line = dataFile.readStringUntil('\n');
       lineNumber++;
+      // Fortschritt nur bei Aenderung schreiben, das LCD ist langsam.
+      const int percent = plotter::progressPercent(dataFile.position(), fileSize);
+      if (percent != shownPercent) {
+        showProgress(percent);
+        shownPercent = percent;
+      }
       float x = 0;
       float y = 0;
-      if (!plotter::parsePoint(line.c_str(), x, y)) {
-        if (!plotter::isBlankOrComment(line.c_str())) {
+      const plotter::LineKind kind = plotter::parseLine(line.c_str(), x, y);
+      if (kind == plotter::LINE_PEN_UP) {
+        plotter::penUpLine(plan);
+        continue;
+      }
+      if (kind != plotter::LINE_POINT) {
+        if (kind == plotter::LINE_INVALID) {
           skipped++;
           Serial.print(F("skipping line "));
           Serial.println(lineNumber);
@@ -362,15 +419,31 @@ void drawPic(const String &fileName) //Oeffnet die Textdatei und malt Inhalt anh
         continue;
       }
       const plotter::Point target = plotter::toPlotter(x, y, width, height);
-      moveTo(target.x, target.y);
+      if (plotter::nextPoint(plan) == plotter::MOVE_TRAVEL) {
+        penUp();
+        moveTo(target.x, target.y);
+        if (!abortRequested) penDown();
+      } else {
+        moveTo(target.x, target.y);
+      }
     }
     dataFile.close();
+    abortEnabled = false;
+    lcd.setCursor(0, 3);
+    if (abortRequested) {
+      lcd.print(F("Abgebrochen        "));
+      Serial.println(F("aborted"));
+      waitForButtonRelease();
+    } else {
+      showProgress(100);
+      lcd.print(F("Fertig             "));
+    }
     if (skipped > 0) {
       lcd.setCursor(0, 1);
       lcd.print(skipped);
       lcd.print(F(" Zeilen ungueltig"));
-      delay(2000); // sonst ueberschreibt das Dateimenue die Meldung sofort
     }
+    delay(2000); // sonst ueberschreibt das Dateimenue die Meldung sofort
   }
   else {
     Serial.print(F("error opening "));
@@ -381,26 +454,76 @@ void drawPic(const String &fileName) //Oeffnet die Textdatei und malt Inhalt anh
 
 // Faehrt auf einer Geraden (Bresenham, siehe PlotterLogic.h) zu x/y.
 // Ziele ausserhalb des Zeichenbereichs werden auf den Rand begrenzt.
+// Beide Motoren machen ihren Schritt gleichzeitig; die Schrittzeit kommt aus
+// der Rampe (Leerfahrt oder Zeichnen, je nach Stiftstellung).
 void moveTo(int x, int y)
 {
   x = constrain(x, 0, width);
   y = constrain(y, 0, height);
   plotter::LineStepper line;
   plotter::beginLine(line, xPos, yPos, x, y);
+  const long total = plotter::lineSteps(line);
+  const plotter::Ramp &ramp = (HAS_PEN_SERVO && !penIsDown) ? TRAVEL_RAMP : DRAW_RAMP;
   int stepX = 0;
   int stepY = 0;
+  long index = 0;
   while (plotter::nextStep(line, stepX, stepY))
   {
-    if (stepX > 0) right(1);
-    else if (stepX < 0) left(1);
-    if (stepY > 0) up(1);
-    else if (stepY < 0) down(1);
+    if (abortEnabled && index % ABORT_CHECK_STEPS == 0 && analogRead(A2) == 0) {
+      abortRequested = true;
+      return; // der Aufrufer hebt den Stift und faehrt nach Hause
+    }
+    stepMotors(stepX, stepY, plotter::rampDelayUs(ramp, index, total));
+    index++;
   }
 }
 
+// Fortschrittsbalken in Zeile 3 des LCD, z. B. "#########------  63%".
+void showProgress(int percent)
+{
+  char bar[21];
+  plotter::progressBar(bar, 15, percent);
+  lcd.setCursor(0, 2);
+  lcd.print(bar);
+}
+
+// Ein Schritt je Achse (-1, 0, +1), beide STEP-Pins gleichzeitig.
+void stepMotors(int stepX, int stepY, unsigned int halfPeriodUs)
+{
+  digitalWrite(enaPin, HIGH);
+  if (stepX != 0) digitalWrite(dirPinX, stepX > 0 ? HIGH : LOW);
+  if (stepY != 0) digitalWrite(dirPinY, stepY > 0 ? HIGH : LOW);
+  if (stepX != 0) digitalWrite(stepPinX, HIGH);
+  if (stepY != 0) digitalWrite(stepPinY, HIGH);
+  delayMicroseconds(halfPeriodUs);
+  digitalWrite(stepPinX, LOW);
+  digitalWrite(stepPinY, LOW);
+  delayMicroseconds(halfPeriodUs);
+  xPos += stepX;
+  yPos += stepY;
+}
+
+// Faehrt mit angehobenem Stift zum Ursprung.
 void goHome()
 {
+  penUp();
   moveTo(0, 0);
+}
+
+void penUp()
+{
+  if (!HAS_PEN_SERVO || !penIsDown) return;
+  penServo.write(PEN_UP_ANGLE);
+  delay(PEN_SETTLE_MS);
+  penIsDown = false;
+}
+
+void penDown()
+{
+  if (!HAS_PEN_SERVO || penIsDown) return;
+  penServo.write(PEN_DOWN_ANGLE);
+  delay(PEN_SETTLE_MS);
+  penIsDown = true;
 }
 
 //Stepper Bewegungsrichtungen. Jede Funktion bleibt am Rand des
@@ -455,8 +578,10 @@ void down(int steps)
 
 void outline()  //Zeichnet Rahmen um Zeichenbereich
 {
+  penDown();
   up(height);
   right(width);
   down(height);
   left(width);
+  penUp();
 }

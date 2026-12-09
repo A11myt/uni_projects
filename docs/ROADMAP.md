@@ -9,8 +9,7 @@ This is a portfolio/learning repo, not a product. Ideas, roughly by value:
 
 ## Next
 
-- **XY_Plotter:** pen lift (servo) so pictures can have separate strokes. File format idea: a line `up` / `down` (or an empty line = pen up), parsed in `PlotterLogic.h`; `svg2plot.py` would then emit one stroke per subpath. Needs a servo pin (hardware decision). Implement or drop "Zufälliges Raster".
-- **XY_Plotter:** acceleration ramp for the steppers (currently a fixed 2 ms half-period), would allow faster drawing without lost steps.
+- **XY_Plotter:** implement or drop "Zufälliges Raster".
 - **Pong:** a button to toggle 1/2 players and the AI level at runtime and to restart a match (needs a free pin, hardware decision).
 
 ## Later
@@ -20,6 +19,7 @@ This is a portfolio/learning repo, not a product. Ideas, roughly by value:
 
 ## Done
 
+- XY_Plotter: pen lift (servo on D9, `up` lines in picture files, `PenPlanner` in `PlotterLogic.h` with host tests); `svg2plot.py` emits one stroke per shape/subpath (`--single-stroke` for the old behaviour) and orders them for short pen-up travel; PC preview `tools/preview/plot.sh` (step-by-step simulation, estimated time); trapezoid speed ramp for pen-up travel, both motors step simultaneously; progress bar on the LCD and abort with the button while drawing.
 - Simulated Spektrum preview images in the README (`tools/preview/`), built by `check.sh`.
 - Spektrum Visualizer: VU-meter colour mode (`COLOR_MODE = BAR_COLOR_LEVEL`, `BarColors.h`, host tests).
 - Spektrum Visualizer: auto-gain (`AutoGain.h`, host tests), fixed `DISPLAY_INPUT_MAX` still selectable.

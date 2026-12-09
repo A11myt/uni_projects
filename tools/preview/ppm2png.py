@@ -3,6 +3,7 @@
 pixel is drawn as a round LED dot on a dark board. Python stdlib only.
 
 Usage: ppm2png.py in.ppm out.png [scale]
+       ppm2png.py --plain in.ppm out.png   (1:1, no LED dots; plotter previews)
 """
 import struct
 import sys
@@ -50,18 +51,32 @@ def led_png(w, h, maxval, pixels, scale):
             rgb = [pixels[i + k] * 255 // maxval for k in range(3)]
             row += bytes(off if rgb == [0, 0, 0] else rgb)
         rows.append(bytes(row))
-    raw = b"".join(rows)
+    return encode_png(w * scale, h * scale, b"".join(rows))
 
+
+def plain_png(w, h, maxval, pixels):
+    if maxval != 255:
+        pixels = bytes(v * 255 // maxval for v in pixels)
+    rows = [b"\x00" + pixels[y * w * 3:(y + 1) * w * 3] for y in range(h)]
+    return encode_png(w, h, b"".join(rows))
+
+
+def encode_png(w, h, raw):
     def chunk(kind, body):
         return (struct.pack(">I", len(body)) + kind + body
                 + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF))
 
-    ihdr = struct.pack(">IIBBBBB", w * scale, h * scale, 8, 2, 0, 0, 0)
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
 def main(argv):
+    if len(argv) == 4 and argv[1] == "--plain":
+        w, h, maxval, pixels = read_ppm(argv[2])
+        with open(argv[3], "wb") as f:
+            f.write(plain_png(w, h, maxval, pixels))
+        return
     if len(argv) not in (3, 4):
         sys.exit(__doc__)
     scale = int(argv[3]) if len(argv) == 4 else 10
