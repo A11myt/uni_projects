@@ -41,6 +41,10 @@ All pins are set in the `Pin` struct at the top of `Snake.ino`.
 5. A new high score makes the border of the matrix blink. It is stored in the
    EEPROM (bytes 0 and 1), so it survives a power cycle.
 
+**Game mode:** by default the snake wraps around the edges. Set
+`WALLS = true` at the top of `Snake.ino` to make the edges walls (running into
+one ends the game).
+
 To reset the high score, run `EEPROM.write(0, 0);` once (for example from a
 tiny sketch) or flash an EEPROM-clear example.
 

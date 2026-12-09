@@ -30,6 +30,10 @@ const short messageSpeed = 5;
 // initial snake length (1...63, recommended 3)
 const short initialSnakeLength = 3;
 
+// game mode: false = the snake wraps around the edges (classic),
+// true = the edges are walls (running into one ends the game)
+const bool WALLS = false;
+
 
 // --------------------------------------------------------------- //
 // -------------------- supporting variables --------------------- //
@@ -203,6 +207,7 @@ void handleGameStates() {
     win = false;
     gameOver = false;
     snake::reset(game, initialSnakeLength, snake::Point{static_cast<int>(random(8)), static_cast<int>(random(8))});
+    game.walls = WALLS;
     matrix.clearDisplay(0);
   }
 }
@@ -275,6 +280,7 @@ void initialize() {
 
   randomSeed(analogRead(A5));
   snake::reset(game, initialSnakeLength, snake::Point{static_cast<int>(random(8)), static_cast<int>(random(8))});
+  game.walls = WALLS;
   lastMoveAt = millis();
 }
 

@@ -30,6 +30,9 @@ struct Game {
   Point food;  // {-1, -1} while there is no food
   int length;
   Direction direction;
+  // Game mode: false = the snake wraps around the edges (classic),
+  // true = the edges are walls and running into one ends the game.
+  bool walls;
 };
 
 inline void reset(Game &game, int initialLength, Point head) {
@@ -40,6 +43,7 @@ inline void reset(Game &game, int initialLength, Point head) {
   game.food.col = -1;
   game.length = initialLength;
   game.direction = NONE;
+  game.walls = false;
 }
 
 inline bool isReverse(Direction a, Direction b) {
@@ -88,8 +92,17 @@ inline Event step(Game &game) {
     case LEFT: game.head.col--; break;
     default: return IDLE;
   }
-  game.head.row = wrap(game.head.row);
-  game.head.col = wrap(game.head.col);
+  if (game.walls) {
+    if (game.head.row < 0 || game.head.row >= SIZE || game.head.col < 0 || game.head.col >= SIZE) {
+      // keep the head on the board (the last valid cell) for drawing
+      game.head.row = game.head.row < 0 ? 0 : (game.head.row >= SIZE ? SIZE - 1 : game.head.row);
+      game.head.col = game.head.col < 0 ? 0 : (game.head.col >= SIZE ? SIZE - 1 : game.head.col);
+      return GAME_OVER;
+    }
+  } else {
+    game.head.row = wrap(game.head.row);
+    game.head.col = wrap(game.head.col);
+  }
 
   int &cell = game.board[game.head.row][game.head.col];
   // A segment with value 1 is the tail, which moves away in this step.

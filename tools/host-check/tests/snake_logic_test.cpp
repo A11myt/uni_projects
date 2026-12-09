@@ -151,7 +151,32 @@ static void testHighScoreDecode() {
   CHECK(decodeHighScore(0x00, 17) == 0);
 }
 
+static void testWallsEndTheGame() {
+  Game g = newGame(3, 0, 0);
+  g.walls = true;
+  steer(g, UP);
+  CHECK(step(g) == GAME_OVER);
+  CHECK(g.head.row == 0 && g.head.col == 0);  // head stays on the board
+
+  Game h = newGame(3, 3, 6);
+  h.walls = true;
+  steer(h, RIGHT);
+  CHECK(step(h) == MOVED);  // (3,7) is still inside
+  CHECK(step(h) == GAME_OVER);
+  CHECK(h.head.col == SIZE - 1);
+}
+
+static void testWrapIsDefault() {
+  Game g = newGame(3, 0, 0);
+  CHECK(!g.walls);
+  steer(g, UP);
+  CHECK(step(g) == MOVED);
+  CHECK(g.head.row == SIZE - 1);
+}
+
 int main() {
+  testWallsEndTheGame();
+  testWrapIsDefault();
   testIdleUntilSteered();
   testNoReverse();
   testWrapAround();
