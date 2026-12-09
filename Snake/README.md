@@ -45,6 +45,11 @@ All pins are set in the `Pin` struct at the top of `Snake.ino`.
 `WALLS = true` at the top of `Snake.ino` to make the edges walls (running into
 one ends the game).
 
+**Levels:** `LEVEL` at the top of `Snake.ino` picks an obstacle layout
+(0 = open field, 1 = four pillars, 2 = block in the middle, 3 = frame with
+gaps). Obstacles are lit like the snake; running into one ends the game, and
+food never appears on them.
+
 To reset the high score, run `EEPROM.write(0, 0);` once (for example from a
 tiny sketch) or flash an EEPROM-clear example.
 

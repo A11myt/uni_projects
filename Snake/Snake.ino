@@ -34,6 +34,10 @@ const short initialSnakeLength = 3;
 // true = the edges are walls (running into one ends the game)
 const bool WALLS = false;
 
+// obstacle layout (0 = open field, 1 = pillars, 2 = middle block,
+// 3 = frame with gaps, see snake::LEVELS in SnakeLogic.h)
+const int LEVEL = 0;
+
 
 // --------------------------------------------------------------- //
 // -------------------- supporting variables --------------------- //
@@ -93,6 +97,7 @@ void showWinMessage();
 void showNewRecordAnimation();
 void showScoreMessage(int score);
 long randomBelow(long n);
+void startNewGame();
 
 
 void setup() {
@@ -126,6 +131,15 @@ void loop() {
 
 long randomBelow(long n) {
   return random(n);
+}
+
+
+// fresh board with the configured mode and level, head on a free cell
+void startNewGame() {
+  snake::reset(game, initialSnakeLength, snake::Point{0, 0});
+  game.walls = WALLS;
+  snake::loadLevel(game, LEVEL);
+  snake::placeHead(game, randomBelow);
 }
 
 
@@ -179,11 +193,12 @@ void calculateSnake() {
 }
 
 
-// shows every body segment, switches empty cells off
+// shows every body segment and obstacle, switches empty cells off
 void drawBoard() {
   for (int row = 0; row < snake::SIZE; row++) {
     for (int col = 0; col < snake::SIZE; col++) {
-      matrix.setLed(0, row, col, game.board[row][col] == 0 ? 0 : 1);
+      const bool lit = game.board[row][col] != 0 || snake::isObstacle(game, snake::Point{row, col});
+      matrix.setLed(0, row, col, lit ? 1 : 0);
     }
   }
 }
@@ -206,8 +221,7 @@ void handleGameStates() {
     // re-init the game
     win = false;
     gameOver = false;
-    snake::reset(game, initialSnakeLength, snake::Point{static_cast<int>(random(8)), static_cast<int>(random(8))});
-    game.walls = WALLS;
+    startNewGame();
     matrix.clearDisplay(0);
   }
 }
@@ -279,8 +293,7 @@ void initialize() {
   matrix.clearDisplay(0);
 
   randomSeed(analogRead(A5));
-  snake::reset(game, initialSnakeLength, snake::Point{static_cast<int>(random(8)), static_cast<int>(random(8))});
-  game.walls = WALLS;
+  startNewGame();
   lastMoveAt = millis();
 }
 

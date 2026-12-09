@@ -174,7 +174,43 @@ static void testWrapIsDefault() {
   CHECK(g.head.row == SIZE - 1);
 }
 
+static void testObstacleEndsTheGame() {
+  Game g = newGame(3, 2, 0);
+  loadLevel(g, 1);  // pillars at (2,2), (2,5), (5,2), (5,5)
+  CHECK(g.obstacleCount == 4);
+  CHECK(isObstacle(g, Point{2, 2}) && isObstacle(g, Point{5, 5}));
+  CHECK(!isObstacle(g, Point{2, 1}));
+  steer(g, RIGHT);
+  CHECK(step(g) == MOVED);  // (2,1)
+  CHECK(step(g) == GAME_OVER);  // (2,2) is a pillar
+}
+
+static void testFoodAndHeadAvoidObstacles() {
+  Game g = newGame(3, 0, 0);
+  loadLevel(g, 2);  // block at rows 3-4, cols 2-5
+  const int seq[] = {3, 3, 2, 4, 1, 1};  // (3,3) and (4,2) are blocked
+  SequenceRng rng = {seq, 6, 0};
+  CHECK(placeFood(g, rng));
+  CHECK(g.food.row == 1 && g.food.col == 1);
+
+  SequenceRng rng2 = {seq, 6, 0};
+  placeHead(g, rng2);
+  CHECK(g.head.row == 1 && g.head.col == 1);
+}
+
+static void testBoardFullCountsObstacles() {
+  Game g = newGame(CELLS - 8, 0, 0);
+  loadLevel(g, 2);  // 8 blocked cells
+  CHECK(boardFull(g));
+  loadLevel(g, 99);  // unknown level: open field
+  CHECK(g.obstacleCount == 0);
+  CHECK(!boardFull(g));
+}
+
 int main() {
+  testObstacleEndsTheGame();
+  testFoodAndHeadAvoidObstacles();
+  testBoardFullCountsObstacles();
   testWallsEndTheGame();
   testWrapIsDefault();
   testIdleUntilSteered();
